@@ -145,13 +145,6 @@ def inject_global_styles() -> None:
         white-space: nowrap;
     }
 
-    .aether-tagline {
-        font-size: var(--text-sm);
-        font-weight: 400;
-        color: var(--text-muted);
-        white-space: nowrap;
-    }
-
     .aether-status-strip {
         display: flex;
         align-items: center;
@@ -483,22 +476,6 @@ def inject_global_styles() -> None:
         color: var(--text-primary);
         margin: 0 0 0.75rem 0;
         letter-spacing: -0.01em;
-    }
-
-    .aether-conn-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.4rem;
-        margin: 0.25rem 0 0.5rem 0;
-    }
-
-    .aether-conn-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-size: var(--text-sm);
-        color: var(--text-secondary);
-        padding: 0.25rem 0;
     }
 
     /* Tabs: crisp underline navigation */

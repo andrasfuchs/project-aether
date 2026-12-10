@@ -12,7 +12,7 @@ keywords = ["patent-analysis", "agentic-ai", "lenr", "streamlit", "mcp"]
 
 # Core dependencies
 dependencies = [
-    "streamlit>=1.40.0",
+    "streamlit>=1.68.0",
     "pandas>=2.2.0",
     "google-genai>=1.60.0",
     "pydantic>=2.9.0",

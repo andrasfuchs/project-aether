@@ -207,7 +207,6 @@ def _render_masthead(config) -> None:
         <div class="aether-masthead">
             <div class="aether-brand">
                 <span class="aether-wordmark">Project Aether</span>
-                <span class="aether-tagline">Patent intelligence workbench</span>
             </div>
             <div class="aether-status-strip">
                 <span class="aether-status-item"><span class="aether-dot {p_dot}"></span>{p_label}</span>

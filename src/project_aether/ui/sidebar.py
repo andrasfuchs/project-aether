@@ -252,42 +252,6 @@ def render_sidebar(language_map, jurisdiction_map=None):
             )
 
         run_mission = st.button("Run search", type="primary", width="stretch")
-
-        st.markdown("---")
-
-        # --- CONNECTIVITY ---
-        primary_provider = config.normalized_patent_provider
-        secondary_provider = "lens" if primary_provider == "epo" else "epo"
-
-        provider_labels = {"epo": "EPO OPS", "lens": "Lens.org"}
-        provider_available = {"epo": config.is_epo_configured, "lens": config.is_lens_configured}
-
-        p_dot = "aether-dot--ok" if provider_available[primary_provider] else "aether-dot--err"
-        p_state = "Ready" if provider_available[primary_provider] else "Missing"
-        s_dot = "aether-dot--ok" if provider_available[secondary_provider] else "aether-dot--warn"
-        s_state = "Ready" if provider_available[secondary_provider] else "Offline"
-        g_dot = "aether-dot--ok" if config.is_llm_configured else "aether-dot--warn"
-        g_state = "Ready" if config.is_llm_configured else "Offline"
-
-        st.markdown(
-            f"""
-            <div class="aether-conn-list">
-                <div class="aether-conn-row">
-                    <span>Primary · {provider_labels[primary_provider]}</span>
-                    <span class="aether-status-item"><span class="aether-dot {p_dot}"></span>{p_state}</span>
-                </div>
-                <div class="aether-conn-row">
-                    <span>Fallback · {provider_labels[secondary_provider]}</span>
-                    <span class="aether-status-item"><span class="aether-dot {s_dot}"></span>{s_state}</span>
-                </div>
-                <div class="aether-conn-row">
-                    <span>Scoring · Gemini</span>
-                    <span class="aether-status-item"><span class="aether-dot {g_dot}"></span>{g_state}</span>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
         st.caption("Sources: [EPO OPS](https://developers.epo.org/) · [Lens.org](https://www.lens.org/)")
 
     return (
