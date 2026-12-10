@@ -19,6 +19,16 @@ def test_lens_grouped_synonym_query():
     # 1 jurisdiction + 2 positive groups
     assert len(must) == 3
     assert len(query["query"]["bool"]["must_not"]) == 1
+    include_fields = {
+        next(iter(clause["match_phrase"]))
+        for clause in must[1]["bool"]["should"]
+    }
+    assert "description" in include_fields
+    exclude_fields = {
+        next(iter(clause["match_phrase"]))
+        for clause in query["query"]["bool"]["must_not"][0]["bool"]["should"]
+    }
+    assert "description" not in exclude_fields
 
 
 def test_epo_normalize_grouped_keywords():

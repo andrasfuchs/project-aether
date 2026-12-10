@@ -8,16 +8,21 @@ from __future__ import annotations
 
 import html
 import os
+from dataclasses import replace
 from typing import Any
 
 import streamlit as st
 
 from project_aether.core.config import get_config
 from project_aether.core.llm_advisor import (
+    content_length_bytes,
+    content_length_known,
     delete_patent_pdf,
     fetch_google_patents_pdf,
     generate_technical_brief,
+    google_pdf_lookup_cached,
     load_patent_pdf,
+    lookup_google_patents_pdf,
     save_patent_pdf,
 )
 from project_aether.core.reviews import delete_review, get_review, save_review
@@ -26,6 +31,15 @@ from project_aether.core.translation_service import (
     load_translation_cache,
     set_cached_translation,
     translate_text,
+)
+from project_aether.ui.patent_format import (
+    claims_plain_text,
+    document_links,
+    format_kilobytes,
+    parse_claims,
+    render_claims_html,
+    render_document_links_html,
+    replace_link,
 )
 
 
@@ -44,7 +58,7 @@ def _extract_text_field(value: Any) -> str:
 
 
 def _extract_claims_text(patent_data: dict[str, Any]) -> str:
-    return _extract_text_field(patent_data.get("claims_en") or patent_data.get("claims"))
+    return claims_plain_text(patent_data.get("claims_en") or patent_data.get("claims"))
 
 
 def _inject_keyboard_shortcuts() -> None:
@@ -422,17 +436,77 @@ def render_deep_dive(assessment) -> None:
             st.info("No abstract available for this patent.")
 
         # --- CLAIMS EXPANDER ---
-        claims_text = _extract_claims_text(patent_data)
-        if claims_text:
-            with st.expander("Claims"):
-                st.text(claims_text)
+        claims_raw = patent_data.get("claims_en") or patent_data.get("claims")
+        claims_html = render_claims_html(claims_raw)
+        claims_text = claims_plain_text(claims_raw)
+        if claims_html:
+            claim_count = len(parse_claims(claims_raw))
+            with st.expander(f"Claims ({claim_count})"):
+                st.markdown(claims_html, unsafe_allow_html=True)
 
         # --- DEEP TECHNICAL BRIEF (3-BUTTON SINGLE-LINE LAYOUT, ENGLISH ONLY) ---
         st.markdown("#### Deep technical brief")
 
+        pub_ref = patent_data.get("publication_reference") if isinstance(patent_data, dict) else None
+        kind_code = ""
+        if isinstance(pub_ref, dict):
+            kind_code = str(pub_ref.get("kind") or "")
+        doc_links = document_links(
+            jurisdiction=assessment.jurisdiction,
+            doc_number=assessment.doc_number,
+            kind=kind_code,
+            provider_record_url=provider_url or patent_data.get("provider_record_url"),
+            lens_id=getattr(assessment, "lens_id", None) or patent_data.get("lens_id"),
+        )
+        def _attach_pdf_targets(links):
+            pdf_url, pdf_size = lookup_google_patents_pdf(
+                assessment.jurisdiction, assessment.doc_number, kind_code
+            )
+            if pdf_url:
+                links = replace_link(
+                    links,
+                    "Google Patents",
+                    url=pdf_url,
+                    direct_pdf=True,
+                    size_bytes=pdf_size,
+                )
+            resolved = []
+            for link in links:
+                if link.direct_pdf and link.size_bytes is None:
+                    resolved.append(replace(link, size_bytes=content_length_bytes(link.url)))
+                else:
+                    resolved.append(link)
+            return resolved
+
+        needs_lookup = not google_pdf_lookup_cached(
+            assessment.jurisdiction, assessment.doc_number, kind_code
+        ) or any(
+            link.direct_pdf and link.size_bytes is None and not content_length_known(link.url)
+            for link in doc_links
+        )
+        if needs_lookup:
+            with st.spinner("Looking up PDF links..."):
+                doc_links = _attach_pdf_targets(doc_links)
+        else:
+            doc_links = _attach_pdf_targets(doc_links)
+        links_html = render_document_links_html(doc_links)
+
         gp_id = f"{assessment.jurisdiction}{assessment.doc_number}".replace(" ", "")
         google_patents_url = f"https://patents.google.com/patent/{gp_id}" if gp_id else None
         stored_pdf = load_patent_pdf(assessment.record_id)
+        with st.container(key="aether_doc_links"):
+            if stored_pdf is not None:
+                local_name = f"{gp_id or assessment.record_id}.pdf"
+                st.download_button(
+                    f"Local PDF  {format_kilobytes(len(stored_pdf))}",
+                    data=stored_pdf,
+                    file_name=local_name,
+                    mime="application/pdf",
+                    key=f"dl_local_pdf_{assessment.record_id}",
+                    width="content",
+                )
+            if links_html:
+                st.markdown(links_html, unsafe_allow_html=True)
         brief_cache_id = f"{assessment.record_id}_brief"
         cached_brief = get_cached_translation(
             translation_cache, brief_cache_id, "patent", "English"
@@ -457,7 +531,7 @@ def render_deep_dive(assessment) -> None:
                 ):
                     with st.spinner(""):
                         fetched_pdf = fetch_google_patents_pdf(
-                            assessment.jurisdiction, assessment.doc_number
+                            assessment.jurisdiction, assessment.doc_number, kind_code
                         )
                     if fetched_pdf:
                         save_patent_pdf(assessment.record_id, fetched_pdf)
@@ -674,7 +748,6 @@ def render_deep_dive(assessment) -> None:
 
 
 def _select_patent(record_id: str) -> None:
-    st.session_state["selected_record_id_for_analysis"] = record_id
     st.session_state["analysis_record_selector"] = record_id
 
 
@@ -686,10 +759,9 @@ def render_deep_dive_tab(assessments) -> None:
     sorted_assessments = sorted(assessments, key=lambda a: a.relevance_score, reverse=True)
     available_record_ids = [a.record_id for a in sorted_assessments]
 
-    selected_from_results = st.session_state.get("selected_record_id_for_analysis")
-    if selected_from_results and selected_from_results in available_record_ids:
-        st.session_state["analysis_record_selector"] = selected_from_results
-    elif st.session_state.get("analysis_record_selector") not in available_record_ids:
+    # Only seed a missing/invalid selector. A results-row click writes this key
+    # when that selection changes; copying it on every run snaps the dropdown back.
+    if st.session_state.get("analysis_record_selector") not in available_record_ids:
         st.session_state["analysis_record_selector"] = available_record_ids[0]
 
     current_id = st.session_state["analysis_record_selector"]
@@ -719,7 +791,6 @@ def render_deep_dive_tab(assessments) -> None:
             label_visibility="collapsed",
             key="analysis_record_selector",
         )
-        st.session_state["selected_record_id_for_analysis"] = selected_record_id
     with nav3:
         st.button(
             "Next",

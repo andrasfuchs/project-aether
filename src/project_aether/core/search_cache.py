@@ -120,6 +120,7 @@ def _make_cache_key(
             "patent_status_filter": status,
             "language": language,
             "limit": limit,
+            "text_scope": "title_abstract_claims_description",
         },
         sort_keys=True,
     )

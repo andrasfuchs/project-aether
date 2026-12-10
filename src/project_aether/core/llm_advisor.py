@@ -5,6 +5,7 @@ Query Refinement Suggestions, plus local PDF storage per patent.
 
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 from pathlib import Path
@@ -60,52 +61,128 @@ def delete_patent_pdf(record_id: str, pdf_dir: Path | None = None) -> bool:
     return False
 
 
-def fetch_google_patents_pdf(jurisdiction: str, doc_number: str) -> bytes | None:
+_GOOGLE_PDF_CACHE: dict[str, tuple[str | None, int | None]] = {}
+_CONTENT_LENGTH_CACHE: dict[str, int | None] = {}
+_PDF_URL_PATTERNS = (
+    re.compile(
+        r'<meta[^>]+name=["\']citation_pdf_url["\'][^>]+content=["\']([^"\']+)["\']',
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']citation_pdf_url["\']',
+        re.IGNORECASE,
+    ),
+    re.compile(r"https://patentimages\.storage\.googleapis\.com/[^\"'\s<>]+\.pdf"),
+)
+_LINK_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; ProjectAether/1.0)",
+    "Accept": "text/html,application/pdf;q=0.9,*/*;q=0.8",
+}
+
+
+def _publication_ids(jurisdiction: str, doc_number: str, kind: str = "") -> list[str]:
+    country = re.sub(r"\s+", "", jurisdiction or "").upper()
+    number = re.sub(r"\s+", "", doc_number or "")
+    kind_code = re.sub(r"\s+", "", kind or "").upper()
+    ids: list[str] = []
+    for pub_id in (f"{country}{number}{kind_code}", f"{country}{number}"):
+        if pub_id and pub_id not in ids:
+            ids.append(pub_id)
+    return ids
+
+
+def _extract_google_pdf_url(page_html: str) -> str | None:
+    for pattern in _PDF_URL_PATTERNS:
+        match = pattern.search(page_html)
+        if not match:
+            continue
+        found = match.group(1) if match.lastindex else match.group(0)
+        return html_lib.unescape(found.strip())
+    return None
+
+
+def _content_length(client: httpx.Client, url: str) -> int | None:
+    if url in _CONTENT_LENGTH_CACHE:
+        return _CONTENT_LENGTH_CACHE[url]
+    size: int | None = None
+    try:
+        head = client.head(url)
+        raw = head.headers.get("content-length")
+        if head.status_code < 400 and raw and raw.isdigit():
+            size = int(raw)
+    except httpx.HTTPError:
+        size = None
+    if size is None:
+        try:
+            with client.stream("GET", url) as response:
+                raw = response.headers.get("content-length")
+                if response.status_code < 400 and raw and raw.isdigit():
+                    size = int(raw)
+        except httpx.HTTPError:
+            size = None
+    _CONTENT_LENGTH_CACHE[url] = size
+    return size
+
+
+def google_pdf_lookup_cached(jurisdiction: str, doc_number: str, kind: str = "") -> bool:
+    publication_ids = _publication_ids(jurisdiction, doc_number, kind)
+    return bool(publication_ids) and publication_ids[0] in _GOOGLE_PDF_CACHE
+
+
+def content_length_known(url: str) -> bool:
+    return url in _CONTENT_LENGTH_CACHE
+
+
+def lookup_google_patents_pdf(
+    jurisdiction: str,
+    doc_number: str,
+    kind: str = "",
+) -> tuple[str | None, int | None]:
+    """
+    Read Google Patents' direct PDF URL and its size, without saving the file.
+    Returns (pdf_url, size_bytes). pdf_url is None when the page has no direct PDF.
+    """
+    publication_ids = _publication_ids(jurisdiction, doc_number, kind)
+    if not publication_ids:
+        return None, None
+    cache_key = publication_ids[0]
+    if cache_key in _GOOGLE_PDF_CACHE:
+        return _GOOGLE_PDF_CACHE[cache_key]
+
+    found: tuple[str | None, int | None] = (None, None)
+    with httpx.Client(follow_redirects=True, timeout=12.0, headers=_LINK_HEADERS) as client:
+        for pub_id in publication_ids:
+            page = client.get(f"https://patents.google.com/patent/{pub_id}/en")
+            if page.status_code != 200:
+                continue
+            pdf_url = _extract_google_pdf_url(page.text)
+            if not pdf_url:
+                continue
+            found = (pdf_url, _content_length(client, pdf_url))
+            break
+    _GOOGLE_PDF_CACHE[cache_key] = found
+    return found
+
+
+def content_length_bytes(url: str) -> int | None:
+    """Best-effort Content-Length for a direct file URL. None when the server omits it."""
+    if not url:
+        return None
+    if url in _CONTENT_LENGTH_CACHE:
+        return _CONTENT_LENGTH_CACHE[url]
+    with httpx.Client(follow_redirects=True, timeout=8.0, headers=_LINK_HEADERS) as client:
+        return _content_length(client, url)
+
+
+def fetch_google_patents_pdf(jurisdiction: str, doc_number: str, kind: str = "") -> bytes | None:
     """
     Attempt to automatically download the full patent PDF from Google Patents
     (no sign-in required). Returns PDF bytes if found, else None.
     """
-    pub_id = re.sub(r"\s+", "", f"{jurisdiction}{doc_number}")
-    if not pub_id:
+    pdf_url, _size = lookup_google_patents_pdf(jurisdiction, doc_number, kind)
+    if not pdf_url:
         return None
-
-    headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; ProjectAether/1.0)",
-        "Accept": "text/html,application/pdf;q=0.9,*/*;q=0.8",
-    }
-    page_url = f"https://patents.google.com/patent/{pub_id}/en"
-    with httpx.Client(follow_redirects=True, timeout=20.0, headers=headers) as client:
-        page_resp = client.get(page_url)
-        if page_resp.status_code != 200:
-            return None
-
-        html_text = page_resp.text
-        pdf_url: str | None = None
-
-        meta_match = re.search(
-            r'<meta[^>]+name=["\']citation_pdf_url["\'][^>]+content=["\']([^"\']+)["\']',
-            html_text,
-            re.IGNORECASE,
-        )
-        if not meta_match:
-            meta_match = re.search(
-                r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+name=["\']citation_pdf_url["\']',
-                html_text,
-                re.IGNORECASE,
-            )
-        if meta_match:
-            pdf_url = meta_match.group(1).strip()
-        else:
-            img_match = re.search(
-                r'https://patentimages\.storage\.googleapis\.com/[^"\'\s<>]+\.pdf',
-                html_text,
-            )
-            if img_match:
-                pdf_url = img_match.group(0).strip()
-
-        if not pdf_url:
-            return None
-
+    with httpx.Client(follow_redirects=True, timeout=20.0, headers=_LINK_HEADERS) as client:
         pdf_resp = client.get(pdf_url)
         if pdf_resp.status_code == 200 and pdf_resp.content.startswith(b"%PDF"):
             return pdf_resp.content

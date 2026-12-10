@@ -23,6 +23,21 @@ from project_aether.core.config import get_config
 # Configure Logging
 logger = logging.getLogger("LensConnector")
 
+# Include phrases may match the description. Exclude phrases stay on title,
+# abstract, and claims: a description often cites engines or spark plugs as
+# prior art, and that mention should not drop the patent.
+_INCLUDE_TEXT_FIELDS = (
+    "abstract",
+    "biblio.invention_title.text",
+    "claim",
+    "description",
+)
+_EXCLUDE_TEXT_FIELDS = (
+    "abstract",
+    "biblio.invention_title.text",
+    "claim",
+)
+
 # Mapping of jurisdiction codes to full country names for logging
 JURISDICTION_NAMES = {
     "EP": "European Patent Office",
@@ -299,31 +314,25 @@ class LensConnector:
             })
         
         # Build positive keyword clauses (AND between groups, OR within groups)
-        # Search in abstract, title, and claims for better coverage
         for group in positive_keywords:
             group_should_clauses = []
             for term in group:
-                group_should_clauses.extend([
-                    {"match_phrase": {"abstract": term}},
-                    {"match_phrase": {"biblio.invention_title.text": term}},
-                    {"match_phrase": {"claim": term}}
-                ])
+                group_should_clauses.extend(
+                    {"match_phrase": {field: term}} for field in _INCLUDE_TEXT_FIELDS
+                )
             must_clauses.append({
                 "bool": {
                     "should": group_should_clauses
                 }
             })
 
-        # Build negative keyword clauses (AND logic - exclude if ANY match)
-        # Check abstract, title, and claims
+        # Exclude if any negative phrase hits title, abstract, or claims.
         must_not_clauses = []
         for term in negative_keywords:
             must_not_clauses.append({
                 "bool": {
                     "should": [
-                        {"match_phrase": {"abstract": term}},
-                        {"match_phrase": {"biblio.invention_title.text": term}},
-                        {"match_phrase": {"claim": term}}
+                        {"match_phrase": {field: term}} for field in _EXCLUDE_TEXT_FIELDS
                     ]
                 }
             })

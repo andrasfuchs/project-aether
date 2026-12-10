@@ -1,21 +1,13 @@
 {
   "version": 1,
   "keyword_sets": {
-    "0beed47fc0cf": {
-      "id": "0beed47fc0cf",
-      "label": "Keyword Set 0beed47fc0cf",
-      "include": [
-        "thermonuclear"
-      ],
-      "exclude": [],
-      "created_at": "2026-02-07T12:55:17.258814"
-    },
-    "96bd917e9701": {
-      "id": "96bd917e9701",
-      "label": "Keyword Set 96bd917e9701",
+    "1bf50eddcba1": {
+      "id": "1bf50eddcba1",
+      "label": "Keresőszavak v2026-12-10a",
       "include": [
         [
           "spark",
+          "sparking",
           "electric discharge"
         ],
         [
@@ -23,122 +15,26 @@
           "water vapor",
           "hydrogen medium",
           "hydrogenous medium",
-          "hydrogen environment"
+          "hydrogen environment",
+          "hydrogen isotope",
+          "hydrogen isotopes"
         ]
       ],
       "exclude": [
         "spark plug",
         "ignition system",
-        "internal combustion engine",
         "automobile",
-        "motor vehicle",
-        "engine"
+        "motor vehicle"
       ],
-      "created_at": "2026-03-17T16:06:01.665041"
+      "created_at": "2026-12-10T21:15:28.036511+00:00"
     }
   },
   "history": [
     {
-      "id": "96bd917e9701",
-      "last_used": "2026-11-25T12:24:53.054620+00:00"
-    },
-    {
-      "id": "0beed47fc0cf",
-      "last_used": "2026-02-07T13:03:11.618232"
+      "id": "1bf50eddcba1",
+      "last_used": "2026-12-10T21:16:20.694493+00:00"
     }
   ],
-  "translations": {
-    "0beed47fc0cf": {
-      "Russian": {
-        "language": "Russian",
-        "include": [
-          "термоядерный"
-        ],
-        "exclude": [],
-        "source": "llm",
-        "updated_at": "2026-02-07T12:55:25.583190"
-      }
-    },
-    "96bd917e9701": {
-      "Hungarian": {
-        "language": "Hungarian",
-        "include": [
-          [
-            "szikra",
-            "elektromos kisülés"
-          ],
-          [
-            "vízgőz",
-            "vízpára",
-            "hidrogén közeg",
-            "hidrogéntartalmú közeg",
-            "hidrogén környezet"
-          ]
-        ],
-        "exclude": [
-          "gyújtógyertya",
-          "gyújtórendszer",
-          "belső égésű motor",
-          "gépjármű",
-          "motoros jármű",
-          "motor"
-        ],
-        "source": "llm",
-        "updated_at": "2026-03-19T13:07:45.442085"
-      },
-      "Russian": {
-        "language": "Russian",
-        "include": [
-          [
-            "искра",
-            "электрический разряд"
-          ],
-          [
-            "водяной пар",
-            "пары воды",
-            "водородная среда",
-            "водородсодержащая среда",
-            "водородное окружение"
-          ]
-        ],
-        "exclude": [
-          "свеча зажигания",
-          "система зажигания",
-          "двигатель внутреннего сгорания",
-          "автомобиль",
-          "автотранспортное средство",
-          "двигатель"
-        ],
-        "source": "llm",
-        "updated_at": "2026-03-19T13:08:46.100045"
-      },
-      "Romanian": {
-        "language": "Romanian",
-        "include": [
-          [
-            "scânteie",
-            "descărcare electrică"
-          ],
-          [
-            "abur",
-            "vapori de apă",
-            "mediu de hidrogen",
-            "mediu hidrogenat",
-            "mediu de hidrogen"
-          ]
-        ],
-        "exclude": [
-          "bujie",
-          "sistem de aprindere",
-          "motor cu ardere internă",
-          "automobil",
-          "autovehicul",
-          "motor"
-        ],
-        "source": "llm",
-        "updated_at": "2026-03-19T13:09:02.606109"
-      }
-    }
-  },
-  "updated_at": "2026-11-25T12:24:53.055620+00:00"
+  "translations": {},
+  "updated_at": "2026-12-10T21:16:20.694493+00:00"
 }

@@ -212,7 +212,11 @@ class EPOConnector:
 
     @staticmethod
     def _build_ti_ab_phrase_clause(term: str) -> str:
-        """Build a compact title/abstract phrase clause for OPS CQL."""
+        """Build a compact title/abstract phrase clause for OPS CQL.
+
+        OPS published-data search has no description field, so the EPO
+        fallback cannot match phrases that appear only in the description.
+        """
         return f'(ti="{term}" OR ab="{term}")'
 
     @staticmethod

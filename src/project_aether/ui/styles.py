@@ -624,6 +624,160 @@ def inject_global_styles() -> None:
         margin: 1.25rem 0 !important;
     }
 
+    .aether-claims {
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+        max-height: 34rem;
+        overflow: auto;
+        padding: 0.15rem 0.2rem 0.35rem 0;
+    }
+
+    .aether-claim {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-hairline);
+        border-radius: var(--radius-md);
+        border-left: 3px solid var(--border-strong);
+        padding: 0.8rem 1rem 0.9rem;
+    }
+
+    .aether-claim--independent {
+        border-left-color: var(--accent);
+    }
+
+    .aether-claim-head {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        margin-bottom: 0.4rem;
+    }
+
+    .aether-claim-num {
+        font-family: var(--font-mono);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        color: var(--text-primary);
+        background: var(--bg-subtle);
+        border-radius: 999px;
+        min-width: 1.6rem;
+        text-align: center;
+        padding: 0.05rem 0.45rem;
+    }
+
+    .aether-claim-kind {
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+    }
+
+    .aether-claim-preamble {
+        margin: 0;
+        color: var(--text-primary);
+        font-size: var(--text-body);
+        line-height: 1.6;
+    }
+
+    .aether-claim-elements {
+        list-style: none;
+        margin: 0.55rem 0 0;
+        padding: 0.45rem 0 0;
+        border-top: 1px solid var(--border-hairline);
+    }
+
+    .aether-claim-elements li {
+        margin: 0.4rem 0 0 0.15rem;
+        padding: 0.15rem 0 0.15rem 0.8rem;
+        border-left: 2px solid var(--border-strong);
+        color: var(--text-secondary);
+        font-size: var(--text-sm);
+        line-height: 1.55;
+    }
+
+    .aether-doc-links {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.4rem;
+        margin: 0.15rem 0 0.85rem;
+    }
+
+    .st-key-aether_doc_links [data-testid="stVerticalBlock"] {
+        align-items: flex-start;
+        gap: 0.4rem;
+    }
+
+    .st-key-aether_doc_links [data-testid="stDownloadButton"],
+    .st-key-aether_doc_links [data-testid="stDownloadButton"] > button {
+        width: auto !important;
+    }
+
+    .st-key-aether_doc_links [data-testid="stDownloadButton"] > button {
+        border-radius: 999px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg-surface);
+        color: var(--text-primary);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        padding: 0.28rem 0.75rem 0.28rem 0.28rem;
+    }
+
+    .st-key-aether_doc_links [data-testid="stDownloadButton"] > button::before {
+        content: "PDF";
+        font-family: var(--font-mono);
+        font-size: 0.66rem;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        color: #fff;
+        background: var(--accent);
+        border-radius: 999px;
+        padding: 0.16rem 0.42rem;
+        margin-right: 0.45rem;
+    }
+
+    .aether-doc-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.28rem 0.7rem 0.28rem 0.28rem;
+        border: 1px solid var(--border-hairline);
+        border-radius: 999px;
+        background: var(--bg-surface);
+        color: var(--text-primary) !important;
+        text-decoration: none !important;
+        font-size: var(--text-sm);
+        line-height: 1.3;
+    }
+
+    .aether-doc-link:hover {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+    }
+
+    .aether-doc-badge {
+        font-family: var(--font-mono);
+        font-size: 0.66rem;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        color: #fff;
+        background: var(--accent);
+        border-radius: 999px;
+        padding: 0.16rem 0.42rem;
+    }
+
+    .aether-doc-badge--page {
+        color: var(--text-secondary);
+        background: var(--bg-subtle);
+        border: 1px solid var(--border-hairline);
+    }
+
+    .aether-doc-host,
+    .aether-doc-size {
+        color: var(--text-muted);
+        font-size: 0.75rem;
+    }
+
     /* Hide the underlying file uploader widget triggered by Upload/Replace PDF button */
     .st-key-aether_hidden_pdf_uploader_wrap {
         position: absolute !important;

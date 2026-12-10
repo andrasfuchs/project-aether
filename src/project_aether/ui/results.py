@@ -159,7 +159,9 @@ def render_results_tab(assessments, jurisdiction_map):
     if selected_rows:
         selected_idx = selected_rows[0]
         selected_record_id = df.iloc[selected_idx]["Record ID"]
-        st.session_state["selected_record_id_for_analysis"] = selected_record_id
+        if st.session_state.get("_results_selection_sent") != selected_record_id:
+            st.session_state["_results_selection_sent"] = selected_record_id
+            st.session_state["analysis_record_selector"] = selected_record_id
         st.success(
             f"Selected **{selected_record_id}** ({df.iloc[selected_idx]['Patent #']}). "
             "Open the **Detailed Analysis** tab to inspect, translate, or save your review."
