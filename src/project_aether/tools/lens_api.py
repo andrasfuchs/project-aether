@@ -71,6 +71,71 @@ class RateLimitError(Exception):
     """Raised when API rate limit is hit."""
 
 
+def _published_date(patent: dict[str, Any]) -> str | None:
+    value = patent.get("date_published")
+    if isinstance(value, str) and value:
+        return value[:10]
+    return None
+
+
+def _matches_negative(patent: dict[str, Any], negative_keywords: list[str] | None) -> bool:
+    """True when a negative phrase appears in the title or abstract."""
+    if not negative_keywords:
+        return False
+
+    abstract_text = ""
+    abstract = patent.get("abstract")
+    if isinstance(abstract, list):
+        abstract_text = " ".join(str(item.get("text", "")) for item in abstract if isinstance(item, dict))
+    elif isinstance(abstract, str):
+        abstract_text = abstract
+
+    title_text = ""
+    biblio = patent.get("biblio")
+    title_data = biblio.get("invention_title") if isinstance(biblio, dict) else None
+    if isinstance(title_data, list):
+        title_text = " ".join(str(item.get("text", "")) for item in title_data if isinstance(item, dict))
+    elif isinstance(title_data, dict):
+        title_text = str(title_data.get("text", ""))
+    elif isinstance(title_data, str):
+        title_text = title_data
+
+    combined = f"{abstract_text} {title_text}".lower()
+    return any(term.lower() in combined for term in negative_keywords if term)
+
+
+def _is_fatal_lens_error(exc: Exception) -> bool:
+    text = str(exc)
+    return any(f"Lens API error {code}" in text for code in ("400", "401", "403"))
+
+
+def _emit_fetch_progress(
+    progress_callback: Callable[[dict[str, Any]], None],
+    *,
+    fetched: int,
+    total_from_api: int,
+    target_limit: float,
+    resumed: bool = False,
+) -> None:
+    if total_from_api:
+        expected_total = int(min(target_limit, total_from_api))
+    elif target_limit != float("inf"):
+        expected_total = int(target_limit)
+    else:
+        expected_total = fetched
+    if resumed and fetched:
+        message = f"restored {fetched:,} saved patents, continuing..."
+    elif total_from_api:
+        message = f"found {fetched:,} of {int(total_from_api):,} patents"
+    else:
+        message = f"found {fetched:,} patents..."
+    progress_callback({
+        "message": message,
+        "completed": fetched,
+        "total": max(1, expected_total),
+    })
+
+
 class LensConnector:
     """
     The Researcher Agent's primary tool for accessing Lens.org.
@@ -132,7 +197,7 @@ class LensConnector:
         )
         normalized.setdefault("provider_api_url", "https://api.lens.org/patent/search")
         return normalized
-    
+
     async def _check_rate_limit(self):
         """
         Internal rate limiting to respect API quotas.
@@ -378,157 +443,157 @@ class LensConnector:
         language: str = "EN",
         limit: int | None = 100,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
+        resume_from_date: str | None = None,
+        skip_ids: set[str] | None = None,
+        known_total: int | None = None,
+        on_batch: Callable[[list[dict[str, Any]], dict[str, Any]], None] | None = None,
     ) -> dict:
         """
-        Convenience method to search with specified language and no jurisdiction filter.
-        
-        Args:
-            jurisdiction: Single jurisdiction code (e.g., "RU"), or None for no filter (used for logging)
-            start_date: Start date in ISO format, or None for infinite lookback
-            end_date: End date in ISO format
-            positive_keywords: Keywords to search for (List of synonym groups)
-            negative_keywords: Keywords to exclude (AND logic)
-            patent_status_filter: Optional patent status filter
-            language: Language code for the search query (e.g., "EN", "ZH", "AR")
-            limit: Maximum number of results to return per search (default: 100)
-            progress_callback: Optional progress callback for provider-interface
-                compatibility; not used by Lens connector.
-            
-        Returns:
-            Search results from Lens.org with metadata about filtering
+        Search Lens and invoke `on_batch` after every page.
+
+        A scroll cursor expires after one minute, so a saved download is resumed
+        with a new query from `resume_from_date` (publication date, ascending).
+        Patents in `skip_ids` are not returned again. `data` contains only
+        patents fetched during this call.
         """
         jurisdictions = [jurisdiction] if jurisdiction else None
-        
-        # Build the initial query to find out the total available
-        target_limit = limit if limit is not None else float('inf')
-        # If the user requested an infinite/unbounded result set (limit is None),
-        # use a smaller, constant batch size so the dashboard updates more frequently
-        # and the UI shows progress (helps with long-running scrolls). Otherwise
-        # respect the requested limit but cap per-request size at 1000 as Lens allows.
-        INFINITE_BATCH_SIZE = 50
-        if target_limit == float('inf'):
-            batch_size = INFINITE_BATCH_SIZE
+        target_limit = limit if limit is not None else float("inf")
+        # Unbounded downloads use a fixed page of 50 so each page can be saved
+        # before the next request. Lens caps a single response at 1000.
+        if target_limit == float("inf"):
+            batch_size = 50
         else:
             batch_size = min(int(target_limit), 1000)
-        all_raw_results = []
-        total_from_api = 0
-        scroll_id = None
-        
-        # Build the initial query
-        base_query = self.build_keyword_search_query(
-            jurisdictions,
-            start_date,
-            end_date,
-            positive_keywords=positive_keywords,
-            negative_keywords=negative_keywords,
-            patent_status_filter=patent_status_filter,
-            language=language,
-            limit=batch_size,
-        )
-        
-        if target_limit > batch_size:
-            base_query["scroll"] = "1m"
 
-        final_result = {}
-
-        while len(all_raw_results) < target_limit:
-            if scroll_id:
-                current_query = {
-                    "scroll_id": scroll_id,
-                    "scroll": "1m"
-                }
-            else:
-                current_query = base_query
-
-            # Execute the search
-            result = await self.search_patents(current_query)
-            
-            if not final_result:
-                final_result = result
-            
-            raw_results = result.get("data", [])
-            # Update scroll_id from the latest response
-            scroll_id = result.get("scroll_id")
-            
-            # total might not be in scroll responses, so capture from the first one
-            if "total" in result:
-                total_from_api = result["total"]
-            
-            if not raw_results:
-                # No more results or 204 received
-                break
-                
-            all_raw_results.extend(raw_results)
-
-            # Report progress
-            if progress_callback:
-                if total_from_api:
-                    expected_total = int(min(target_limit, total_from_api))
-                elif target_limit != float('inf'):
-                    expected_total = int(target_limit)
-                else:
-                    expected_total = len(all_raw_results)
-                progress_callback({
-                    "message": f"found {len(all_raw_results)} patents...",
-                    "completed": len(all_raw_results),
-                    "total": max(1, expected_total)
-                })
-            
-            # If no scroll_id was returned, pagination is not supported or exhausted
-            if not scroll_id:
-                break
-                
-            # If we've got all the results the API claims are there, stop early
-            if len(all_raw_results) >= total_from_api:
-                break
-        
-        # Truncate to the exact target_limit if we over-fetched slightly
-        if len(all_raw_results) > target_limit:
-            all_raw_results = all_raw_results[:target_limit]
-
-        # The API already filters by negative keywords in the query,
-        # but we'll do a secondary check and count for logging accuracy
-        filtered_results = []
+        skip_ids = set(skip_ids or ())
+        total_from_api = int(known_total or 0)
+        filtered_results: list[dict[str, Any]] = []
         excluded_count = 0
-        
-        for patent in all_raw_results:
-            # Check if any negative keyword appears in abstract or title
-            abstract_text = ""
-            if "abstract" in patent:
-                if isinstance(patent["abstract"], list):
-                    abstract_text = " ".join([a.get("text", "") for a in patent["abstract"]]).lower()
-                elif isinstance(patent["abstract"], str):
-                    abstract_text = patent["abstract"].lower()
-            
-            title_text = ""
-            if "biblio" in patent and "invention_title" in patent["biblio"]:
-                title_data = patent["biblio"]["invention_title"]
-                if isinstance(title_data, list):
-                    title_text = " ".join([t.get("text", "") for t in title_data]).lower()
-                elif isinstance(title_data, dict):
-                    title_text = title_data.get("text", "").lower()
-                elif isinstance(title_data, str):
-                    title_text = title_data.lower()
-            
-            combined_text = abstract_text + " " + title_text
-            
-            # Check for negative keywords
-            has_negative = False
-            if negative_keywords:
-                for neg_term in negative_keywords:
-                    if neg_term.lower() in combined_text:
-                        has_negative = True
-                        excluded_count += 1
+        resume_date = resume_from_date
+        final_result: dict[str, Any] = {}
+        use_scroll = target_limit > batch_size
+        max_scroll_restarts = 12
+        restarts = 0
+
+        if skip_ids and progress_callback:
+            _emit_fetch_progress(
+                progress_callback,
+                fetched=len(skip_ids),
+                total_from_api=total_from_api,
+                target_limit=target_limit,
+                resumed=True,
+            )
+
+        while len(skip_ids) < target_limit:
+            query_start = start_date
+            if resume_date and (query_start is None or resume_date > query_start):
+                query_start = resume_date
+
+            base_query = self.build_keyword_search_query(
+                jurisdictions,
+                query_start,
+                end_date,
+                positive_keywords=positive_keywords,
+                negative_keywords=negative_keywords,
+                patent_status_filter=patent_status_filter,
+                language=language,
+                limit=batch_size,
+            )
+            if use_scroll or resume_date:
+                base_query["sort"] = [{"date_published": "asc"}]
+            if use_scroll:
+                base_query["scroll"] = "1m"
+
+            scroll_id = None
+            last_request_was_scroll = False
+            try:
+                while len(skip_ids) < target_limit:
+                    last_request_was_scroll = scroll_id is not None
+                    current_query = (
+                        {"scroll_id": scroll_id, "scroll": "1m"}
+                        if scroll_id
+                        else base_query
+                    )
+                    result = await self.search_patents(current_query)
+                    if not final_result:
+                        final_result = result
+
+                    raw_results = result.get("data", [])
+                    scroll_id = result.get("scroll_id")
+                    # The first page of a fresh query includes the full hit count.
+                    # A resumed query reports only the remainder, so keep the first total.
+                    reported_total = result.get("total")
+                    if reported_total and not total_from_api:
+                        total_from_api = int(reported_total)
+
+                    if not raw_results:
                         break
-            
-            if not has_negative:
-                filtered_results.append(patent)
-        
-        # Update result with filtered and normalized data
-        final_result["data"] = [
-            self._normalize_lens_patent_record(patent)
-            for patent in filtered_results
-        ]
+
+                    new_ids: list[str] = []
+                    kept: list[dict[str, Any]] = []
+                    page_date = resume_date
+                    for patent in raw_results:
+                        if len(skip_ids) >= target_limit:
+                            break
+                        published = _published_date(patent)
+                        if published and (page_date is None or published > page_date):
+                            page_date = published
+                        patent_id = str(patent.get("lens_id") or patent.get("record_id") or "")
+                        if patent_id and patent_id in skip_ids:
+                            continue
+                        if patent_id:
+                            skip_ids.add(patent_id)
+                            new_ids.append(patent_id)
+                        if _matches_negative(patent, negative_keywords):
+                            excluded_count += 1
+                            continue
+                        kept.append(self._normalize_lens_patent_record(patent))
+
+                    resume_date = page_date
+                    filtered_results.extend(kept)
+                    if new_ids:
+                        if on_batch:
+                            on_batch(
+                                kept,
+                                {
+                                    "fetched_ids": new_ids,
+                                    "fetched_raw": len(skip_ids),
+                                    "total_from_api": total_from_api,
+                                    "resume_from_date": resume_date,
+                                },
+                            )
+                        if progress_callback:
+                            _emit_fetch_progress(
+                                progress_callback,
+                                fetched=len(skip_ids),
+                                total_from_api=total_from_api,
+                                target_limit=target_limit,
+                            )
+
+                    if not scroll_id or not use_scroll:
+                        break
+                    if total_from_api and len(skip_ids) >= total_from_api:
+                        break
+                break
+            except (LensAPIError, RateLimitError) as exc:
+                if _is_fatal_lens_error(exc) or restarts >= max_scroll_restarts:
+                    raise
+                # A failed first request with nothing saved should surface.
+                # A failed scroll, or a retry after a checkpoint, starts a new query.
+                if not last_request_was_scroll and not skip_ids:
+                    raise
+                restarts += 1
+                logger.warning(
+                    "Lens page failed after %s saved patents (%s). Continuing from %s.",
+                    len(skip_ids),
+                    exc,
+                    resume_date or "the start",
+                )
+                if not last_request_was_scroll:
+                    await asyncio.sleep(min(30, 5 * restarts))
+                continue
+
+        final_result["data"] = filtered_results
         final_result["filtered_total"] = len(filtered_results)
         final_result["total_from_api"] = total_from_api
         

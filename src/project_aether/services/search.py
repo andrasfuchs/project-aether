@@ -35,9 +35,12 @@ from project_aether.core.llm_scoring import (
 )
 from project_aether.core.reviews import build_calibration_prompt_block
 from project_aether.core.search_cache import (
+    append_search_checkpoint,
     clean_expired_entries,
+    discard_search_checkpoint,
     get_cached_search_results,
     load_search_cache,
+    load_search_checkpoint,
     set_cached_search_results,
 )
 from project_aether.tools.epo_api import EPOConnector
@@ -248,20 +251,27 @@ def execute_patent_search(
             query_start_date = start_date.strftime("%Y-%m-%d") if start_date else None
             query_end_date = end_date.strftime("%Y-%m-%d")
 
+            cache_args = {
+                "cache": search_cache,
+                "provider": selected_provider,
+                "jurisdiction": jurisdiction,
+                "start_date": query_start_date,
+                "end_date": query_end_date,
+                "positive_keywords": final_include_terms,
+                "negative_keywords": final_exclude_terms,
+                "patent_status_filter": patent_status_filter,
+                "language": language_code,
+                "limit": limit,
+            }
             cached_result = None
-            if not force_refresh_search:
-                cached_result = get_cached_search_results(
-                    cache=search_cache,
-                    provider=selected_provider,
-                    jurisdiction=jurisdiction,
-                    start_date=query_start_date,
-                    end_date=query_end_date,
-                    positive_keywords=final_include_terms,
-                    negative_keywords=final_exclude_terms,
-                    patent_status_filter=patent_status_filter,
-                    language=language_code,
-                    limit=limit,
-                )
+            checkpoint = None
+            if force_refresh_search:
+                discard_search_checkpoint(**cache_args)
+            else:
+                cached_result = get_cached_search_results(**cache_args)
+                if cached_result is None:
+                    checkpoint = load_search_checkpoint(**cache_args)
+            prior_records = list(checkpoint["records"]) if checkpoint else []
 
             keyword_progress = {
                 "completed": 0,
@@ -313,6 +323,44 @@ def execute_patent_search(
                 provider_used = search_result.get("provider_used", selected_provider)
                 fallback_reason = search_result.get("fallback_reason")
             else:
+                if prior_records:
+                    _emit_progress(
+                        progress_callback,
+                        status_text=(
+                            f"Restored {len(prior_records):,} saved {language_name} patents; "
+                            "continuing search"
+                        ),
+                        progress_percent=base_pct + 2,
+                        total_scanned=len(all_results) + len(prior_records),
+                    )
+
+                def _on_search_batch(
+                    records: list[dict[str, Any]],
+                    meta: dict[str, Any],
+                    _cache_args: dict[str, Any] = cache_args,
+                ) -> None:
+                    append_search_checkpoint(
+                        **_cache_args,
+                        records=records,
+                        fetched_ids=list(meta.get("fetched_ids") or []),
+                        total_from_api=int(meta.get("total_from_api") or 0),
+                        resume_from_date=meta.get("resume_from_date"),
+                    )
+
+                lens_resume: dict[str, Any] = {}
+                if isinstance(primary_connector, LensConnector):
+                    lens_resume = {
+                        "resume_from_date": (
+                            checkpoint.get("resume_from_date") if checkpoint else None
+                        ),
+                        "skip_ids": set(checkpoint["fetched_ids"]) if checkpoint else set(),
+                        "known_total": (
+                            int(checkpoint["total_from_api"]) if checkpoint else None
+                        ),
+                        "on_batch": _on_search_batch,
+                    }
+
+                cache_complete = True
                 try:
                     search_result = asyncio.run(
                         primary_connector.search_by_jurisdiction(
@@ -325,56 +373,76 @@ def execute_patent_search(
                             language=language_code,
                             limit=limit,
                             progress_callback=_on_keyword_search_progress,
+                            **lens_resume,
                         )
                     )
                     provider_used = selected_provider
                     fallback_reason = None
                 except Exception as primary_exc:
-                    logger.warning(
-                        "Primary provider (%s) failed for %s: %s. Trying fallback provider.",
-                        selected_provider,
-                        language_name,
-                        primary_exc,
-                    )
-                    try:
-                        search_result = asyncio.run(
-                            fallback_connector.search_by_jurisdiction(
-                                jurisdiction=jurisdiction,
-                                start_date=query_start_date,
-                                end_date=query_end_date,
-                                positive_keywords=final_include_terms,
-                                negative_keywords=final_exclude_terms,
-                                patent_status_filter=patent_status_filter,
-                                language=language_code,
-                                limit=limit,
-                                progress_callback=_on_keyword_search_progress,
-                            )
+                    saved = load_search_checkpoint(**cache_args)
+                    if saved and saved["records"] and isinstance(primary_connector, LensConnector):
+                        cache_complete = False
+                        search_result = {
+                            "data": saved["records"],
+                            "total_from_api": saved.get("total_from_api") or 0,
+                            "filtered_total": len(saved["records"]),
+                            "partial": True,
+                        }
+                        provider_used = selected_provider
+                        fallback_reason = None
+                        logger.warning(
+                            "Lens search for %s stopped after saving %d patents: %s",
+                            language_name,
+                            len(saved["records"]),
+                            primary_exc,
                         )
-                        provider_used = fallback_provider
-                        fallback_reason = str(primary_exc)
-                    except Exception as fallback_exc:
-                        raise RuntimeError(
-                            "Primary provider failed and fallback provider also failed. "
-                            f"Primary error: {primary_exc} | Fallback error: {fallback_exc}"
-                        ) from fallback_exc
+                        result_bundle.warnings.append(
+                            f"{language_name} search stopped early with "
+                            f"{len(saved['records']):,} patents saved. "
+                            f"Run the search again to continue. ({primary_exc})"
+                        )
+                    else:
+                        logger.warning(
+                            "Primary provider (%s) failed for %s: %s. Trying fallback provider.",
+                            selected_provider,
+                            language_name,
+                            primary_exc,
+                        )
+                        try:
+                            search_result = asyncio.run(
+                                fallback_connector.search_by_jurisdiction(
+                                    jurisdiction=jurisdiction,
+                                    start_date=query_start_date,
+                                    end_date=query_end_date,
+                                    positive_keywords=final_include_terms,
+                                    negative_keywords=final_exclude_terms,
+                                    patent_status_filter=patent_status_filter,
+                                    language=language_code,
+                                    limit=limit,
+                                    progress_callback=_on_keyword_search_progress,
+                                )
+                            )
+                            provider_used = fallback_provider
+                            fallback_reason = str(primary_exc)
+                        except Exception as fallback_exc:
+                            raise RuntimeError(
+                                "Primary provider failed and fallback provider also failed. "
+                                f"Primary error: {primary_exc} | Fallback error: {fallback_exc}"
+                            ) from fallback_exc
+
+                if cache_complete and prior_records:
+                    search_result["data"] = prior_records + list(search_result.get("data") or [])
+                    search_result["filtered_total"] = len(search_result["data"])
 
                 search_result["provider_used"] = provider_used
                 if fallback_reason:
                     search_result["fallback_reason"] = fallback_reason
 
-                set_cached_search_results(
-                    cache=search_cache,
-                    provider=selected_provider,
-                    jurisdiction=jurisdiction,
-                    start_date=query_start_date,
-                    end_date=query_end_date,
-                    positive_keywords=final_include_terms,
-                    negative_keywords=final_exclude_terms,
-                    patent_status_filter=patent_status_filter,
-                    language=language_code,
-                    limit=limit,
-                    results=search_result,
-                )
+                if cache_complete:
+                    set_cached_search_results(
+                        **cache_args,
+                        results=search_result,
+                    )
 
             patents = search_result.get("data", [])
             added_count = 0

@@ -13,8 +13,11 @@ from project_aether.core.scoring_cache import (
     set_cached_score,
 )
 from project_aether.core.search_cache import (
+    append_search_checkpoint,
+    clean_expired_entries,
     get_cached_search_results,
     load_search_cache,
+    load_search_checkpoint,
     set_cached_search_results,
 )
 from project_aether.core.translation_service import (
@@ -106,6 +109,88 @@ def test_search_cache_unbounded_ignores_end_date(tmp_path):
     )
     assert hit is not None
     assert hit["data"][0]["record_id"] == "R1"
+
+
+def test_search_checkpoint_appends_each_page_until_finished(tmp_path):
+    cache_dir = tmp_path / "search_cache"
+    cache = load_search_cache(cache_dir)
+    args = {
+        "cache": cache,
+        "provider": "lens",
+        "jurisdiction": None,
+        "start_date": None,
+        "end_date": "2026-12-10",
+        "positive_keywords": [["spark"]],
+        "negative_keywords": ["plug"],
+        "patent_status_filter": None,
+        "language": "EN",
+        "limit": None,
+    }
+
+    append_search_checkpoint(
+        **args,
+        records=[{"record_id": "A", "lens_id": "A"}],
+        fetched_ids=["A"],
+        total_from_api=3,
+        resume_from_date="2001-01-01",
+    )
+    append_search_checkpoint(
+        **args,
+        records=[{"record_id": "B", "lens_id": "B"}],
+        fetched_ids=["B", "NEG"],
+        total_from_api=3,
+        resume_from_date="2001-02-01",
+    )
+    # A torn final line from a crash must not drop the earlier pages.
+    jsonl = next(cache_dir.glob("*.partial.jsonl"))
+    with jsonl.open("a", encoding="utf-8") as handle:
+        handle.write('{"records":')
+
+    assert get_cached_search_results(**args) is None
+    checkpoint = load_search_checkpoint(**args)
+    assert checkpoint is not None
+    assert [row["record_id"] for row in checkpoint["records"]] == ["A", "B"]
+    assert checkpoint["fetched_ids"] == ["A", "B", "NEG"]
+    assert checkpoint["resume_from_date"] == "2001-02-01"
+    assert checkpoint["total_from_api"] == 3
+
+    set_cached_search_results(**args, results={"data": checkpoint["records"]})
+    assert load_search_checkpoint(**args) is None
+    assert get_cached_search_results(**args)["data"][0]["record_id"] == "A"
+    assert list(cache_dir.glob("*.partial.jsonl")) == []
+
+
+def test_expired_search_checkpoint_is_removed(tmp_path):
+    cache_dir = tmp_path / "search_cache"
+    cache = load_search_cache(cache_dir)
+    args = {
+        "cache": cache,
+        "provider": "lens",
+        "jurisdiction": None,
+        "start_date": None,
+        "end_date": "2026-12-10",
+        "positive_keywords": [["spark"]],
+        "negative_keywords": [],
+        "patent_status_filter": None,
+        "language": "EN",
+        "limit": None,
+    }
+    append_search_checkpoint(
+        **args,
+        records=[{"record_id": "A"}],
+        fetched_ids=["A"],
+        total_from_api=1,
+        resume_from_date="2001-01-01",
+    )
+    meta_path = next(cache_dir.glob("*.partial.meta.json"))
+    meta = meta_path.read_text(encoding="utf-8").replace(
+        meta_path.read_text(encoding="utf-8").split('"cached_at": "')[1].split('"')[0],
+        "2000-01-01T00:00:00+00:00",
+    )
+    meta_path.write_text(meta, encoding="utf-8")
+
+    assert clean_expired_entries(cache) == 1
+    assert list(cache_dir.glob("*.partial.*")) == []
 
 
 def test_translation_cache_jsonl_roundtrip(tmp_path):

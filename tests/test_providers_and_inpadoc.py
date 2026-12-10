@@ -1,8 +1,9 @@
+import asyncio
 from xml.etree import ElementTree as ET
 
 from project_aether.tools.epo_api import EPOConnector
 from project_aether.tools.inpadoc import StatusSeverity, analyze_legal_status
-from project_aether.tools.lens_api import LensConnector
+from project_aether.tools.lens_api import LensConnector, RateLimitError
 
 
 def test_lens_grouped_synonym_query():
@@ -29,6 +30,57 @@ def test_lens_grouped_synonym_query():
         for clause in query["query"]["bool"]["must_not"][0]["bool"]["should"]
     }
     assert "description" not in exclude_fields
+
+
+def test_lens_saves_each_page_and_resumes_after_the_scroll_dies():
+    connector = LensConnector(api_token="test-token")
+    calls: list[dict] = []
+
+    async def fake_search(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            return {
+                "total": 3,
+                "scroll_id": "scroll-1",
+                "data": [
+                    {"lens_id": "a", "date_published": "2001-01-01"},
+                    {"lens_id": "b", "date_published": "2001-01-02"},
+                ],
+            }
+        if "scroll_id" in payload:
+            raise RateLimitError("limit")
+        return {
+            "total": 1,
+            "data": [
+                {"lens_id": "b", "date_published": "2001-01-02"},
+                {"lens_id": "c", "date_published": "2001-02-01"},
+            ],
+        }
+
+    connector.search_patents = fake_search  # type: ignore[method-assign]
+    batches: list[tuple[list[str], str | None]] = []
+
+    def on_batch(records, meta):
+        batches.append(([row["lens_id"] for row in records], meta["resume_from_date"]))
+
+    result = asyncio.run(
+        connector.search_by_jurisdiction(
+            jurisdiction=None,
+            start_date=None,
+            end_date="2026-12-10",
+            positive_keywords=[["spark"]],
+            negative_keywords=[],
+            limit=None,
+            on_batch=on_batch,
+        )
+    )
+
+    assert [row["lens_id"] for row in result["data"]] == ["a", "b", "c"]
+    assert result["total_from_api"] == 3
+    assert batches == [(["a", "b"], "2001-01-02"), (["c"], "2001-02-01")]
+    resumed = calls[2]
+    assert resumed["sort"] == [{"date_published": "asc"}]
+    assert resumed["query"]["bool"]["must"][0]["range"]["date_published"]["gte"] == "2001-01-02"
 
 
 def test_epo_normalize_grouped_keywords():

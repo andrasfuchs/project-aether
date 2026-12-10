@@ -111,6 +111,7 @@ def test_search_deduplicates_across_languages(tmp_path, monkeypatch):
 
     with patch("project_aether.services.search.LensConnector.search_by_jurisdiction", new=mock_search), \
          patch("project_aether.services.search.get_cached_search_results", return_value=None), \
+         patch("project_aether.services.search.load_search_checkpoint", return_value=None), \
          patch("project_aether.services.search.set_cached_search_results"), \
          patch("project_aether.services.search.save_keyword_cache"), \
          patch("project_aether.services.search.build_calibration_prompt_block", return_value=""):
