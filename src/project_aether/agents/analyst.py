@@ -256,16 +256,18 @@ class AnalystAgent:
         else:
             abstract = str(abstract_data) if abstract_data else ""
 
-        claims_data = patent_record.get("claims_en") or patent_record.get("claims", "")
-        if isinstance(claims_data, list) and claims_data:
-            first_claim = claims_data[0]
-            claims = (
-                first_claim.get("text", "")
-                if isinstance(first_claim, dict)
-                else str(first_claim)
-            )
-        else:
-            claims = str(claims_data) if claims_data else ""
+        claims = str(patent_record.get("claim_excerpt") or "")
+        if not claims:
+            claims_data = patent_record.get("claims_en") or patent_record.get("claims", "")
+            if isinstance(claims_data, list) and claims_data:
+                first_claim = claims_data[0]
+                claims = (
+                    first_claim.get("text", "")
+                    if isinstance(first_claim, dict)
+                    else str(first_claim)
+                )
+            else:
+                claims = str(claims_data) if claims_data else ""
 
         classification_tags, all_classifications = self._extract_classification_tags(patent_record)
 

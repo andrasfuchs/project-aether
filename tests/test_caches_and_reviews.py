@@ -1,3 +1,4 @@
+import json
 import threading
 
 from project_aether.core.reviews import (
@@ -17,12 +18,15 @@ from project_aether.core.scoring_cache import (
 from project_aether.core.search_cache import (
     _exclusive_file_lock,
     append_search_checkpoint,
+    cached_search_filename,
     clean_expired_entries,
     clear_active_search,
     get_cached_search_results,
     load_active_search,
+    load_cached_patent,
     load_search_cache,
     load_search_checkpoint,
+    release_patent_full_text,
     save_active_search,
     set_cached_search_results,
 )
@@ -169,6 +173,107 @@ def test_search_checkpoint_appends_each_page_until_finished(tmp_path):
     assert load_search_checkpoint(**args) is None
     assert get_cached_search_results(**args)["data"][0]["record_id"] == "A"
     assert list(cache_dir.glob("*.partial.jsonl")) == []
+
+
+def test_claims_stay_on_disk_and_leave_memory(tmp_path):
+    cache_dir = tmp_path / "search_cache"
+    cache = load_search_cache(cache_dir)
+    args = {
+        "cache": cache,
+        "provider": "lens",
+        "jurisdiction": None,
+        "start_date": None,
+        "end_date": "2026-12-11",
+        "positive_keywords": [["hydrogen"]],
+        "negative_keywords": [],
+        "patent_status_filter": None,
+        "language": "EN",
+        "limit": None,
+    }
+    record = {
+        "record_id": "LENS1",
+        "lens_id": "LENS1",
+        "title": "Hydrogen spark",
+        "claims": [
+            {
+                "lang": "en",
+                "claims": [{"claim_text": ["A hydrogen spark apparatus for a sealed cell."]}],
+            }
+        ],
+        "description": "A long description that should not stay in memory.",
+    }
+    append_search_checkpoint(
+        **args,
+        records=[record],
+        fetched_ids=["LENS1"],
+        total_from_api=1,
+        resume_from_date="2001-01-01",
+    )
+    stored = next(cache_dir.glob("*.partial.jsonl")).read_text(encoding="utf-8")
+    assert "hydrogen spark apparatus" in stored
+    assert "long description" in stored
+
+    release_patent_full_text(record)
+    assert "claims" not in record
+    assert "description" not in record
+    assert record["claim_excerpt"].startswith("A hydrogen spark apparatus")
+
+    set_cached_search_results(**args, results={"data": [record]})
+    cached = get_cached_search_results(**args)
+    assert cached is not None
+    assert "claims" not in cached["data"][0]
+    assert "description" not in cached["data"][0]
+    assert "hydrogen spark apparatus" in cached["data"][0]["claim_excerpt"]
+
+    loaded = load_cached_patent("LENS1", cache_dir=cache_dir)
+    assert loaded is not None
+    assert loaded["claims"][0]["claims"][0]["claim_text"][0].startswith("A hydrogen spark")
+    assert "long description" in loaded["description"]
+    assert list(cache_dir.glob("*.partial.jsonl")) == []
+
+
+def test_finished_cache_spills_claims_the_first_time_it_is_read(tmp_path):
+    from datetime import UTC, datetime
+
+    cache_dir = tmp_path / "search_cache"
+    cache = load_search_cache(cache_dir)
+    args = {
+        "cache": cache,
+        "provider": "lens",
+        "jurisdiction": None,
+        "start_date": None,
+        "end_date": "2026-12-11",
+        "positive_keywords": [["plasma"]],
+        "negative_keywords": [],
+        "patent_status_filter": None,
+        "language": "EN",
+        "limit": None,
+    }
+    path = cache_dir / cached_search_filename(**args)
+    path.write_text(
+        json.dumps(
+            {
+                "cached_at": datetime.now(UTC).isoformat(),
+                "results": {
+                    "data": [
+                        {
+                            "record_id": "OLD1",
+                            "claims": [{"claim_text": ["Plasma discharge in hydrogen."]}],
+                        }
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    cached = get_cached_search_results(**args)
+    assert cached is not None
+    assert "claims" not in cached["data"][0]
+    assert cached["data"][0]["claim_excerpt"].startswith("Plasma discharge")
+    loaded = load_cached_patent("OLD1", cache_dir=cache_dir)
+    assert loaded is not None
+    assert loaded["claims"][0]["claim_text"][0].startswith("Plasma discharge")
 
 
 def test_expired_search_checkpoint_is_removed(tmp_path):

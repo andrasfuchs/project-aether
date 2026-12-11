@@ -99,6 +99,39 @@ def _is_hard_quota_error(exc: Exception) -> bool:
     return "429" in msg or "resource_exhausted" in msg or "quota" in msg
 
 
+def _public_gemini_reason(exc: Exception) -> str:
+    text = " ".join(str(exc).split())
+    if len(text) > 240:
+        text = text[:237] + "..."
+    return text or "no details from Gemini"
+
+
+def gemini_quota_message(exc: Exception, model: str) -> str:
+    """User-facing text for a Gemini 429, with the next action."""
+    reason = _public_gemini_reason(exc)
+    lowered = reason.lower()
+    if any(token in lowered for token in ("per day", "daily", "requests per day")):
+        return (
+            f"Gemini daily quota is used up for {model}. Google said: {reason}. "
+            "Request a higher daily quota in Google AI Studio (https://ai.dev/rate-limit), "
+            "or wait until the daily quota resets, then click Run again. "
+            "The download and scores already saved will be reused."
+        )
+    if any(token in lowered for token in ("per minute", "rate limit", "rate-limit", "requests per min")):
+        return (
+            f"Gemini is limiting {model} for a minute because requests are too frequent. "
+            f"Google said: {reason}. Wait one minute and click Run again. "
+            "The download and scores already saved will be reused."
+        )
+    return (
+        f"Gemini refused further {model} requests after several retries. Google said: {reason}. "
+        "Wait one minute and click Run again. The download and scores already saved will be reused. "
+        "If the error comes back immediately and Google AI Studio still shows daily quota left, "
+        "contact the developer: the API key in the app may belong to a different project. "
+        "If the daily request counter is already full, request a higher quota at https://ai.dev/rate-limit."
+    )
+
+
 def generate_content(
     *,
     api_key: str,
@@ -153,10 +186,9 @@ def generate_content(
                 time.sleep(delay)
                 continue
             if _is_hard_quota_error(exc):
-                raise QuotaExhaustedError(
-                    "Gemini API quota exceeded. Please check your plan and billing details at "
-                    "https://ai.google.dev/gemini-api/docs/rate-limits or try again later."
-                ) from exc
+                message = gemini_quota_message(exc, model)
+                logger.warning("Gemini quota stop (%s): %s", model, _public_gemini_reason(exc))
+                raise QuotaExhaustedError(message) from exc
             raise
 
     assert last_exc is not None

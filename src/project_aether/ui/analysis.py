@@ -26,6 +26,7 @@ from project_aether.core.llm_advisor import (
     save_patent_pdf,
 )
 from project_aether.core.reviews import delete_review, get_review, save_review
+from project_aether.core.search_cache import load_cached_patent
 from project_aether.core.translation_service import (
     get_cached_translation,
     load_translation_cache,
@@ -201,14 +202,10 @@ def render_deep_dive(assessment) -> None:
     elif assessment.intelligence_value == "MEDIUM":
         accent_color = "#D97706"
 
-    patent_data: dict[str, Any] = next(
-        (
-            p
-            for p in st.session_state.get("all_raw_results", [])
-            if p.get("record_id") == assessment.record_id
-        ),
-        {},
-    )
+    patent_data = load_cached_patent(
+        str(assessment.record_id),
+        file_names=st.session_state.get("search_result_files"),
+    ) or {}
 
     provider_url = assessment.provider_record_url
     legal_history_url = getattr(assessment, "legal_history_url", None) or patent_data.get(

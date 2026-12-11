@@ -38,6 +38,7 @@ from project_aether.core.reviews import build_calibration_prompt_block
 from project_aether.core.search_cache import (
     SEARCH_SAVE_INTERVAL_SECONDS,
     append_search_checkpoint,
+    cached_search_filename,
     clean_expired_entries,
     clear_active_search,
     discard_search_checkpoint,
@@ -45,6 +46,7 @@ from project_aether.core.search_cache import (
     load_active_search,
     load_search_cache,
     load_search_checkpoint,
+    release_patent_full_text,
     save_active_search,
     set_cached_search_results,
 )
@@ -77,6 +79,7 @@ class SearchRunResult:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     paused: bool = False
+    result_files: list[str] = field(default_factory=list)
 
 
 def _emit_progress(
@@ -298,7 +301,7 @@ def execute_patent_search(
             cached_result = None
             checkpoint = None
             if force_refresh_search:
-                discard_search_checkpoint(**cache_args)
+                discard_search_checkpoint(**cache_args, including_full_text=True)
             else:
                 cached_result = get_cached_search_results(**cache_args)
                 if cached_result is None:
@@ -378,6 +381,8 @@ def execute_patent_search(
                         total_from_api=int(meta.get("total_from_api") or 0),
                         resume_from_date=meta.get("resume_from_date"),
                     )
+                    for record in records:
+                        release_patent_full_text(record)
                     _persist_active_search()
 
                 lens_resume: dict[str, Any] = {}
@@ -483,10 +488,6 @@ def execute_patent_search(
                     return result_bundle
 
                 if cached_result is None:
-                    full_checkpoint = load_search_checkpoint(**cache_args, include_records=True)
-                    if full_checkpoint and full_checkpoint["records"]:
-                        search_result["data"] = full_checkpoint["records"]
-                        search_result["filtered_total"] = len(full_checkpoint["records"])
                     search_result["provider_used"] = provider_used
                     if fallback_reason:
                         search_result["fallback_reason"] = fallback_reason
@@ -496,6 +497,7 @@ def execute_patent_search(
                             results=search_result,
                         )
 
+            result_bundle.result_files.append(cached_search_filename(**cache_args))
             patents = search_result.get("data", [])
             added_count = 0
             duplicate_count = 0

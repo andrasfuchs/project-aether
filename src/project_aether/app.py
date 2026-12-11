@@ -27,7 +27,11 @@ from project_aether.core.scoring_cache import (
     clear_scoring_cache,
     get_scoring_cache_stats,
 )
-from project_aether.core.search_cache import clear_search_cache, get_search_cache_stats
+from project_aether.core.search_cache import (
+    clear_search_cache,
+    get_search_cache_stats,
+    load_slim_patents,
+)
 from project_aether.core.translation_service import (
     clear_translation_cache,
     get_translation_cache_stats,
@@ -224,6 +228,8 @@ def _render_masthead(config) -> None:
 
 def main() -> None:
     _init_session_state()
+    # Older sessions kept every patent, claims included, for the whole visit.
+    st.session_state.pop("all_raw_results", None)
     if "search_paused" not in st.session_state:
         st.session_state["search_paused"] = load_interrupted_search() is not None
 
@@ -311,17 +317,14 @@ def main() -> None:
                         st.warning(warn)
 
                     st.session_state["keyword_cache"] = run_result.keyword_cache
-                    st.session_state["all_raw_results"] = run_result.raw_results
+                    st.session_state["search_result_files"] = run_result.result_files
                     st.session_state["search_diagnostics"] = run_result.search_diagnostics
                     if run_result.assessments:
                         st.session_state["assessments"] = run_result.assessments
                         st.session_state["dashboard"] = run_result.dashboard
                         st.rerun()
-                except QuotaExhaustedError:
-                    st.error(
-                        "API quota exceeded: Gemini API daily quota is exhausted. "
-                        "Try again later or check https://ai.dev/rate-limit."
-                    )
+                except QuotaExhaustedError as exc:
+                    st.error(str(exc))
                 except Exception as exc:
                     st.session_state["search_paused"] = False
                     st.error(f"Analysis failed: {exc}")
@@ -449,8 +452,8 @@ def main() -> None:
             "Placeholders: `{positive_keywords}`, `{negative_keywords}`, and `{calibration_examples}`."
         )
 
-        raw_results = st.session_state.get("all_raw_results", [])
-        if raw_results and st.button("Re-score current results with latest settings", type="primary"):
+        result_files = st.session_state.get("search_result_files") or []
+        if result_files and st.button("Re-score current results with latest settings", type="primary"):
             try:
                 cal = build_calibration_prompt_block() if st.session_state["use_calibration_examples"] else ""
                 analyst = AnalystAgent(
@@ -462,6 +465,7 @@ def main() -> None:
                     high_threshold=st.session_state["high_priority_threshold"],
                     calibration_examples=cal,
                 )
+                raw_results = load_slim_patents(result_files)
                 with st.spinner(f"Re-scoring {len(raw_results)} patents..."):
                     assessments = analyst.analyze_batch(raw_results)
                 dashboard = ArtifactGenerator().create_dashboard_artifact(
@@ -472,8 +476,8 @@ def main() -> None:
                 st.session_state["dashboard"] = dashboard
                 st.success(f"Re-scored {len(assessments)} patents.")
                 st.rerun()
-            except QuotaExhaustedError:
-                st.error("Gemini API quota exceeded during re-scoring.")
+            except QuotaExhaustedError as exc:
+                st.error(str(exc))
 
         st.markdown("---")
         st.markdown("### Local cache storage")

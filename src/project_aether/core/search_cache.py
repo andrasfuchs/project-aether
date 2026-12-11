@@ -254,6 +254,341 @@ def _query_paths(
     return entry_path, jsonl_path, meta_path, ids_path
 
 
+_HEAVY_TEXT_FIELDS = ("claims", "claims_en", "description", "description_en")
+_CLAIM_EXCERPT_CHARS = 1000
+# idx path -> (mtime_ns, size, id-to-offset)
+_INDEX_CACHE: dict[str, tuple[int, int, dict[str, int]]] = {}
+
+
+def _full_paths(entry_path: Path) -> tuple[Path, Path]:
+    """Full-text pages and the id-to-offset index for one cached query."""
+    stem = entry_path.with_suffix("")
+    return Path(f"{stem}.full.jsonl"), Path(f"{stem}.full.idx")
+
+
+def _patent_record_id(record: dict[str, Any]) -> str:
+    return str(record.get("record_id") or record.get("lens_id") or record.get("epo_id") or "")
+
+
+def _first_claim_text(raw: Any) -> str:
+    """First claim sentence, including Lens's nested lang/claims/claim_text shape."""
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return " ".join(raw.split())
+    if isinstance(raw, dict):
+        for key in ("claim_text", "text", "claims"):
+            if key in raw:
+                text = _first_claim_text(raw.get(key))
+                if text:
+                    return text
+        return ""
+    if isinstance(raw, list):
+        for item in raw:
+            text = _first_claim_text(item)
+            if text:
+                return text
+    return ""
+
+
+def _has_heavy_text(record: dict[str, Any]) -> bool:
+    return any(record.get(field) not in (None, "", [], {}) for field in _HEAVY_TEXT_FIELDS)
+
+
+def release_patent_full_text(record: dict[str, Any]) -> None:
+    """Drop claims and description after they are safely stored.
+
+    The first claim sentence stays on `claim_excerpt` for the anomalous-word check.
+    """
+    if not record.get("claim_excerpt"):
+        excerpt = _first_claim_text(record.get("claims_en") or record.get("claims"))
+        if excerpt:
+            record["claim_excerpt"] = excerpt[:_CLAIM_EXCERPT_CHARS]
+    for field in _HEAVY_TEXT_FIELDS:
+        record.pop(field, None)
+
+
+def _write_index(path: Path, index: dict[str, int]) -> None:
+    _INDEX_CACHE.pop(str(path), None)
+    temporary = Path(f"{path}.tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(index, handle, separators=(",", ":"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def _preserve_partial_locked(entry_path: Path, jsonl_path: Path) -> list[dict[str, Any]] | None:
+    """Move a checkpoint onto the full-text store and return slim copies."""
+    if not jsonl_path.exists():
+        return None
+    full_path, idx_path = _full_paths(entry_path)
+    slim: list[dict[str, Any]] = []
+    index: dict[str, int] = {}
+    seen: set[str] = set()
+    with jsonl_path.open("rb") as handle:
+        while True:
+            offset = handle.tell()
+            raw = handle.readline()
+            if not raw:
+                break
+            if not raw.strip():
+                continue
+            try:
+                item = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            for record in item.get("records") or []:
+                if not isinstance(record, dict):
+                    continue
+                record_id = _patent_record_id(record)
+                if record_id and record_id in seen:
+                    continue
+                if record_id:
+                    seen.add(record_id)
+                    index[record_id] = offset
+                release_patent_full_text(record)
+                slim.append(record)
+    _write_index(idx_path, index)
+    os.replace(jsonl_path, full_path)
+    return slim
+
+
+def _spill_records_locked(entry_path: Path, records: list[dict[str, Any]]) -> None:
+    """Store one full record per line when the finished file still holds claims."""
+    full_path, idx_path = _full_paths(entry_path)
+    index: dict[str, int] = {}
+    with full_path.open("wb") as handle:
+        for record in records:
+            record_id = _patent_record_id(record)
+            offset = handle.tell()
+            line = json.dumps(
+                {"records": [record]},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8") + b"\n"
+            handle.write(line)
+            if record_id and record_id not in index:
+                index[record_id] = offset
+        handle.flush()
+        os.fsync(handle.fileno())
+    _write_index(idx_path, index)
+
+
+def _slim_result_payload_locked(entry_path: Path, results: dict[str, Any]) -> bool:
+    """Spill claims out of a finished payload, then drop them from the dict."""
+    data = results.get("data")
+    if not isinstance(data, list):
+        return False
+    heavy_rows = [row for row in data if isinstance(row, dict) and _has_heavy_text(row)]
+    if not heavy_rows:
+        return False
+    full_path, _idx_path = _full_paths(entry_path)
+    if not full_path.exists():
+        _spill_records_locked(entry_path, heavy_rows)
+    for record in data:
+        if isinstance(record, dict):
+            release_patent_full_text(record)
+    return True
+
+
+def _rewrite_cache_entry(file_path: Path, entry: dict[str, Any]) -> None:
+    temporary = file_path.with_suffix(".json.tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(entry, handle, ensure_ascii=False, separators=(",", ":"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, file_path)
+
+
+def cached_search_filename(
+    cache: dict[str, Any],
+    provider: str | None,
+    jurisdiction: str | None,
+    start_date: str | None,
+    end_date: str | None,
+    positive_keywords: list[Any] | None,
+    negative_keywords: list[str] | None,
+    patent_status_filter: list[str] | None,
+    language: str,
+    limit: int | None,
+) -> str:
+    """File name of the slim finished cache for these query parameters."""
+    entry_path, _jsonl_path, _meta_path, _ids_path = _query_paths(
+        cache,
+        provider,
+        jurisdiction,
+        start_date,
+        end_date,
+        positive_keywords,
+        negative_keywords,
+        patent_status_filter,
+        language,
+        limit,
+    )
+    return entry_path.name
+
+
+def preserve_checkpoint_full_text(
+    cache: dict[str, Any],
+    provider: str | None,
+    jurisdiction: str | None,
+    start_date: str | None,
+    end_date: str | None,
+    positive_keywords: list[Any] | None,
+    negative_keywords: list[str] | None,
+    patent_status_filter: list[str] | None,
+    language: str,
+    limit: int | None,
+) -> list[dict[str, Any]] | None:
+    """Keep saved claims on disk and return the patents without that text."""
+    entry_path, jsonl_path, _meta_path, _ids_path = _query_paths(
+        cache,
+        provider,
+        jurisdiction,
+        start_date,
+        end_date,
+        positive_keywords,
+        negative_keywords,
+        patent_status_filter,
+        language,
+        limit,
+    )
+    with _exclusive_file_lock(entry_path):
+        return _preserve_partial_locked(entry_path, jsonl_path)
+
+
+def _load_index(idx_path: Path) -> dict[str, int]:
+    try:
+        stat = idx_path.stat()
+    except OSError:
+        return {}
+    cached = _INDEX_CACHE.get(str(idx_path))
+    if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+        return cached[2]
+    try:
+        payload = json.loads(idx_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    index = {str(key): int(value) for key, value in payload.items()}
+    _INDEX_CACHE[str(idx_path)] = (stat.st_mtime_ns, stat.st_size, index)
+    return index
+
+
+def _read_full_record(full_path: Path, offset: int, record_id: str) -> dict[str, Any] | None:
+    try:
+        with full_path.open("rb") as handle:
+            handle.seek(offset)
+            raw = handle.readline()
+        item = json.loads(raw)
+    except (OSError, json.JSONDecodeError, UnicodeError, ValueError):
+        return None
+    for record in item.get("records") or []:
+        if isinstance(record, dict) and _patent_record_id(record) == record_id:
+            return record
+    return None
+
+
+def load_cached_patent(
+    record_id: str,
+    *,
+    file_names: list[str] | None = None,
+    cache_dir: Path | None = None,
+) -> dict[str, Any] | None:
+    """Load one patent, including claims, from the full-text cache."""
+    if not record_id:
+        return None
+    target_dir = cache_dir or get_search_cache_dir()
+    if not target_dir.exists():
+        return None
+
+    preferred: list[Path] = []
+    for name in file_names or []:
+        stem = (target_dir / Path(name).name).with_suffix("")
+        preferred.append(Path(f"{stem}.full.idx"))
+    seen_paths = {path.resolve() for path in preferred if path.exists()}
+    idx_paths = [path for path in preferred if path.exists()]
+    idx_paths.extend(
+        path for path in target_dir.glob("*.full.idx") if path.resolve() not in seen_paths
+    )
+
+    for idx_path in idx_paths:
+        offset = _load_index(idx_path).get(record_id)
+        if offset is None:
+            continue
+        full_path = idx_path.with_suffix(".jsonl")
+        entry_path = idx_path.with_name(idx_path.name.removesuffix(".full.idx") + ".json")
+        with _exclusive_file_lock(entry_path):
+            record = _read_full_record(full_path, offset, record_id)
+        if record is not None:
+            return record
+    return _load_one_slim_patent(record_id, file_names=file_names, cache_dir=target_dir)
+
+
+def _load_one_slim_patent(
+    record_id: str,
+    *,
+    file_names: list[str] | None,
+    cache_dir: Path,
+) -> dict[str, Any] | None:
+    names = [Path(name).name for name in file_names] if file_names else [
+        path.name for path in cache_dir.glob("*.json") if ".partial." not in path.name and path.name != "active_search.json"
+    ]
+    for name in names:
+        path = cache_dir / name
+        if not path.exists() or ".partial." in path.name:
+            continue
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        data = (entry.get("results") or {}).get("data") if isinstance(entry, dict) else None
+        if not isinstance(data, list):
+            continue
+        for record in data:
+            if isinstance(record, dict) and _patent_record_id(record) == record_id:
+                return record
+    return None
+
+
+def load_slim_patents(
+    file_names: list[str],
+    cache_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Load finished search rows for re-scoring, without claims or description."""
+    target_dir = cache_dir or get_search_cache_dir()
+    patents: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for name in file_names:
+        path = target_dir / Path(name).name
+        with _exclusive_file_lock(path):
+            if not path.exists():
+                continue
+            try:
+                entry = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(entry, dict):
+                continue
+            results = entry.get("results")
+            if not isinstance(results, dict):
+                continue
+            if _slim_result_payload_locked(path, results):
+                _rewrite_cache_entry(path, entry)
+            for record in results.get("data") or []:
+                if not isinstance(record, dict):
+                    continue
+                record_id = _patent_record_id(record)
+                if record_id and record_id in seen:
+                    continue
+                if record_id:
+                    seen.add(record_id)
+                patents.append(record)
+    return patents
+
+
 def _is_cache_entry_expired(cached_at: str) -> bool:
     try:
         cached_time = datetime.fromisoformat(cached_at)
@@ -321,7 +656,10 @@ def get_cached_search_results(
                 pass
             return None
 
-        return entry.get("results")
+        results = entry.get("results")
+        if isinstance(results, dict) and _slim_result_payload_locked(file_path, results):
+            _rewrite_cache_entry(file_path, entry)
+        return results
 
 
 def set_cached_search_results(
@@ -352,6 +690,7 @@ def set_cached_search_results(
         limit=limit,
     )
     file_path = _entry_file_path(target_dir, provider=provider, language=language, cache_key=cache_key)
+    _jsonl_path, _meta_path, _ids_path = _partial_paths(file_path)
     entry = {
         "cached_at": _utc_now().isoformat(),
         "parameters": {
@@ -368,6 +707,11 @@ def set_cached_search_results(
         "results": results,
     }
     with _exclusive_file_lock(file_path):
+        preserved = _preserve_partial_locked(file_path, _jsonl_path)
+        if preserved is not None:
+            results["data"] = preserved
+            results["filtered_total"] = len(preserved)
+        _slim_result_payload_locked(file_path, results)
         temporary = file_path.with_suffix(".json.tmp")
         with temporary.open("w", encoding="utf-8") as handle:
             json.dump(entry, handle, ensure_ascii=False, separators=(",", ":"))
@@ -609,8 +953,14 @@ def discard_search_checkpoint(
     patent_status_filter: list[str] | None,
     language: str,
     limit: int | None,
+    *,
+    including_full_text: bool = False,
 ) -> None:
-    """Remove the in-progress checkpoint after a finished cache file is written."""
+    """Remove the in-progress checkpoint after a finished cache file is written.
+
+    The full-text store stays so a later open can load claims. Pass
+    `including_full_text` when the search itself is being discarded.
+    """
     entry_path, jsonl_path, meta_path, ids_path = _query_paths(
         cache,
         provider,
@@ -623,8 +973,11 @@ def discard_search_checkpoint(
         language,
         limit,
     )
+    paths = [jsonl_path, meta_path, ids_path]
+    if including_full_text:
+        paths.extend(_full_paths(entry_path))
     with _exclusive_file_lock(entry_path):
-        for path in (jsonl_path, meta_path, ids_path):
+        for path in paths:
             try:
                 path.unlink(missing_ok=True)
             except OSError:
@@ -648,6 +1001,10 @@ def clean_expired_entries(cache: dict[str, Any]) -> int:
                     stem = str(file_path).replace(".partial.meta.json", "")
                     Path(stem + ".partial.jsonl").unlink(missing_ok=True)
                     Path(stem + ".partial.ids").unlink(missing_ok=True)
+                elif file_path.suffix == ".json" and ".partial." not in file_path.name:
+                    full_jsonl, full_idx = _full_paths(file_path)
+                    full_jsonl.unlink(missing_ok=True)
+                    full_idx.unlink(missing_ok=True)
                 removed += 1
         except Exception as exc:
             logger.debug("Skipping unreadable search cache file %s: %s", file_path, exc)
@@ -661,7 +1018,7 @@ def clear_search_cache(cache_dir: Path | None = None) -> int:
     if not target_dir.exists():
         return 0
     removed = 0
-    for pattern in ("*.json", "*.jsonl", "*.ids", "*.lock"):
+    for pattern in ("*.json", "*.jsonl", "*.ids", "*.idx", "*.lock"):
         for file_path in target_dir.glob(pattern):
             try:
                 file_path.unlink()
@@ -678,7 +1035,11 @@ def get_search_cache_stats(cache_dir: Path | None = None) -> dict[str, Any]:
         return {"entries": 0, "size_bytes": 0, "path": str(target_dir)}
     files = list(target_dir.glob("*.json")) + list(target_dir.glob("*.jsonl"))
     total_size = sum(f.stat().st_size for f in files if f.exists())
-    entry_count = sum(1 for f in files if not f.name.endswith(".partial.jsonl"))
+    entry_count = sum(
+        1
+        for f in files
+        if not f.name.endswith(".partial.jsonl") and not f.name.endswith(".full.jsonl")
+    )
     return {"entries": entry_count, "size_bytes": total_size, "path": str(target_dir)}
 
 
