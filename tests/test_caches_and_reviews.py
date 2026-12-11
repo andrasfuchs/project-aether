@@ -1,3 +1,5 @@
+import threading
+
 from project_aether.core.reviews import (
     build_calibration_prompt_block,
     delete_review,
@@ -13,6 +15,7 @@ from project_aether.core.scoring_cache import (
     set_cached_score,
 )
 from project_aether.core.search_cache import (
+    _exclusive_file_lock,
     append_search_checkpoint,
     clean_expired_entries,
     clear_active_search,
@@ -217,6 +220,24 @@ def test_active_search_roundtrip(tmp_path):
     assert loaded["end_date"] == "2026-12-11T00:00:00"
     clear_active_search(tmp_path)
     assert load_active_search(tmp_path) is None
+
+
+def test_cache_lock_blocks_another_thread(tmp_path):
+    target = tmp_path / "entry.json"
+    target.write_text("{}", encoding="utf-8")
+    entered = threading.Event()
+
+    def waiter() -> None:
+        with _exclusive_file_lock(target):
+            entered.set()
+
+    with _exclusive_file_lock(target):
+        thread = threading.Thread(target=waiter)
+        thread.start()
+        thread.join(0.3)
+        assert not entered.is_set()
+    thread.join(2)
+    assert entered.is_set()
 
 
 def test_translation_cache_jsonl_roundtrip(tmp_path):

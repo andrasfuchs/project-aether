@@ -9,6 +9,11 @@ import hashlib
 import json
 import logging
 import os
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -24,6 +29,73 @@ logger = logging.getLogger("ProjectAether.SearchCache")
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+_LOCK_DEPTH = threading.local()
+
+
+def _lock_file(handle) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(b"\0")
+            handle.flush()
+        handle.seek(0)
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                return
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Timed out waiting for the search cache lock") from None
+                time.sleep(0.02)
+    import fcntl
+
+    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+
+
+def _unlock_file(handle) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        return
+    import fcntl
+
+    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def _exclusive_file_lock(target: Path) -> Iterator[None]:
+    """Hold an exclusive lock for one cache entry across threads and processes."""
+    depths: dict[str, int] = getattr(_LOCK_DEPTH, "depths", {})
+    _LOCK_DEPTH.depths = depths
+    key = str(target)
+    if depths.get(key, 0) > 0:
+        depths[key] += 1
+        try:
+            yield
+        finally:
+            depths[key] -= 1
+        return
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = Path(f"{target}.lock")
+    handle = lock_path.open("a+b")
+    _lock_file(handle)
+    depths[key] = 1
+    try:
+        yield
+    finally:
+        depths[key] = 0
+        try:
+            _unlock_file(handle)
+        finally:
+            handle.close()
 
 
 def get_search_cache_dir() -> Path:
@@ -232,24 +304,24 @@ def get_cached_search_results(
         limit=limit,
     )
     file_path = _entry_file_path(target_dir, provider=provider, language=language, cache_key=cache_key)
-    if not file_path.exists():
-        return None
-
-    try:
-        with file_path.open("r", encoding="utf-8") as handle:
-            entry = json.load(handle)
-    except Exception:
-        return None
-
-    cached_at = entry.get("cached_at")
-    if cached_at and _is_cache_entry_expired(cached_at):
+    with _exclusive_file_lock(file_path):
+        if not file_path.exists():
+            return None
         try:
-            file_path.unlink()
-        except OSError:
-            pass
-        return None
+            with file_path.open("r", encoding="utf-8") as handle:
+                entry = json.load(handle)
+        except Exception:
+            return None
 
-    return entry.get("results")
+        cached_at = entry.get("cached_at")
+        if cached_at and _is_cache_entry_expired(cached_at):
+            try:
+                file_path.unlink()
+            except OSError:
+                pass
+            return None
+
+        return entry.get("results")
 
 
 def set_cached_search_results(
@@ -295,20 +367,25 @@ def set_cached_search_results(
         },
         "results": results,
     }
-    with file_path.open("w", encoding="utf-8") as handle:
-        json.dump(entry, handle, indent=2, ensure_ascii=False)
-    discard_search_checkpoint(
-        cache,
-        provider=provider,
-        jurisdiction=jurisdiction,
-        start_date=start_date,
-        end_date=end_date,
-        positive_keywords=positive_keywords,
-        negative_keywords=negative_keywords,
-        patent_status_filter=patent_status_filter,
-        language=language,
-        limit=limit,
-    )
+    with _exclusive_file_lock(file_path):
+        temporary = file_path.with_suffix(".json.tmp")
+        with temporary.open("w", encoding="utf-8") as handle:
+            json.dump(entry, handle, ensure_ascii=False, separators=(",", ":"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, file_path)
+        discard_search_checkpoint(
+            cache,
+            provider=provider,
+            jurisdiction=jurisdiction,
+            start_date=start_date,
+            end_date=end_date,
+            positive_keywords=positive_keywords,
+            negative_keywords=negative_keywords,
+            patent_status_filter=patent_status_filter,
+            language=language,
+            limit=limit,
+        )
 
 
 def append_search_checkpoint(
@@ -340,6 +417,28 @@ def append_search_checkpoint(
         language,
         limit,
     )
+    with _exclusive_file_lock(_entry_path):
+        _append_checkpoint_files(
+            jsonl_path,
+            meta_path,
+            ids_path,
+            records=records,
+            fetched_ids=fetched_ids,
+            total_from_api=total_from_api,
+            resume_from_date=resume_from_date,
+        )
+
+
+def _append_checkpoint_files(
+    jsonl_path: Path,
+    meta_path: Path,
+    ids_path: Path,
+    *,
+    records: list[dict[str, Any]],
+    fetched_ids: list[str],
+    total_from_api: int,
+    resume_from_date: str | None,
+) -> None:
     jsonl_path.parent.mkdir(parents=True, exist_ok=True)
     line = {
         "records": records,
@@ -402,7 +501,7 @@ def load_search_checkpoint(
     Pass `include_records=False` to resume from the id list without reading
     every saved patent back into memory.
     """
-    _entry_path, jsonl_path, meta_path, ids_path = _query_paths(
+    entry_path, jsonl_path, meta_path, ids_path = _query_paths(
         cache,
         provider,
         jurisdiction,
@@ -414,6 +513,16 @@ def load_search_checkpoint(
         language,
         limit,
     )
+    with _exclusive_file_lock(entry_path):
+        return _read_checkpoint(jsonl_path, meta_path, ids_path, include_records)
+
+
+def _read_checkpoint(
+    jsonl_path: Path,
+    meta_path: Path,
+    ids_path: Path,
+    include_records: bool,
+) -> dict[str, Any] | None:
     if not include_records and ids_path.exists() and meta_path.exists():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -502,7 +611,7 @@ def discard_search_checkpoint(
     limit: int | None,
 ) -> None:
     """Remove the in-progress checkpoint after a finished cache file is written."""
-    _entry_path, jsonl_path, meta_path, ids_path = _query_paths(
+    entry_path, jsonl_path, meta_path, ids_path = _query_paths(
         cache,
         provider,
         jurisdiction,
@@ -514,11 +623,12 @@ def discard_search_checkpoint(
         language,
         limit,
     )
-    for path in (jsonl_path, meta_path, ids_path):
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            pass
+    with _exclusive_file_lock(entry_path):
+        for path in (jsonl_path, meta_path, ids_path):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def clean_expired_entries(cache: dict[str, Any]) -> int:
@@ -551,7 +661,7 @@ def clear_search_cache(cache_dir: Path | None = None) -> int:
     if not target_dir.exists():
         return 0
     removed = 0
-    for pattern in ("*.json", "*.jsonl", "*.ids"):
+    for pattern in ("*.json", "*.jsonl", "*.ids", "*.lock"):
         for file_path in target_dir.glob(pattern):
             try:
                 file_path.unlink()
@@ -584,35 +694,39 @@ def save_active_search(spec: dict[str, Any], cache_dir: Path | None = None) -> N
     payload = dict(spec)
     payload["cached_at"] = _utc_now().isoformat()
     temporary = path.with_suffix(".json.tmp")
-    with temporary.open("w", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary, path)
+    with _exclusive_file_lock(path):
+        with temporary.open("w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
 
 
 def load_active_search(cache_dir: Path | None = None) -> dict[str, Any] | None:
     """Return the interrupted-search arguments, or None when there is nothing to resume."""
     path = active_search_path(cache_dir)
-    if not path.exists():
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not isinstance(payload, dict):
-        return None
-    cached_at = payload.get("cached_at")
-    if cached_at and _is_cache_entry_expired(cached_at):
-        path.unlink(missing_ok=True)
-        return None
-    payload.pop("cached_at", None)
-    return payload
+    with _exclusive_file_lock(path):
+        if not path.exists():
+            return None
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        cached_at = payload.get("cached_at")
+        if cached_at and _is_cache_entry_expired(cached_at):
+            path.unlink(missing_ok=True)
+            return None
+        payload.pop("cached_at", None)
+        return payload
 
 
 def clear_active_search(cache_dir: Path | None = None) -> None:
     """Drop the resume marker after a search finishes."""
-    try:
-        active_search_path(cache_dir).unlink(missing_ok=True)
-    except OSError:
-        pass
+    path = active_search_path(cache_dir)
+    with _exclusive_file_lock(path):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
