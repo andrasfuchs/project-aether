@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -35,12 +36,16 @@ from project_aether.core.llm_scoring import (
 )
 from project_aether.core.reviews import build_calibration_prompt_block
 from project_aether.core.search_cache import (
+    SEARCH_SAVE_INTERVAL_SECONDS,
     append_search_checkpoint,
     clean_expired_entries,
+    clear_active_search,
     discard_search_checkpoint,
     get_cached_search_results,
+    load_active_search,
     load_search_cache,
     load_search_checkpoint,
+    save_active_search,
     set_cached_search_results,
 )
 from project_aether.tools.epo_api import EPOConnector
@@ -71,6 +76,7 @@ class SearchRunResult:
     keyword_cache: dict[str, Any] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    paused: bool = False
 
 
 def _emit_progress(
@@ -157,6 +163,32 @@ def execute_patent_search(
     ensure_keyword_set(cache, include_terms, exclude_terms)
     save_keyword_cache(cache)
     result_bundle.keyword_cache = cache
+
+    def _persist_active_search() -> None:
+        save_active_search(
+            {
+                "language_codes": language_codes,
+                "language_names": language_names,
+                "keyword_config": keyword_config,
+                "start_date": start_date.isoformat() if start_date else None,
+                "end_date": end_date.isoformat() if end_date else None,
+                "jurisdiction": jurisdiction,
+                "patent_status_filter": patent_status_filter,
+                "patents_per_language": patents_per_language,
+                "scoring_model": scoring_model,
+                "scoring_thinking_level": scoring_thinking_level,
+                "scoring_system_prompt": scoring_system_prompt,
+                "keyword_model": keyword_model,
+                "keyword_thinking_level": keyword_thinking_level,
+                "relevance_threshold": relevance_threshold,
+                "high_threshold": high_threshold,
+                "use_calibration_examples": use_calibration_examples,
+                "force_refresh_search": False,
+            }
+        )
+
+    _persist_active_search()
+    slice_deadline = time.monotonic() + SEARCH_SAVE_INTERVAL_SECONDS
 
     calibration_block = build_calibration_prompt_block() if use_calibration_examples else ""
     chosen_scoring_model = scoring_model or config.llm_scoring_model or DEFAULT_SCORING_MODEL
@@ -270,8 +302,8 @@ def execute_patent_search(
             else:
                 cached_result = get_cached_search_results(**cache_args)
                 if cached_result is None:
-                    checkpoint = load_search_checkpoint(**cache_args)
-            prior_records = list(checkpoint["records"]) if checkpoint else []
+                    checkpoint = load_search_checkpoint(**cache_args, include_records=False)
+            restored_count = int(checkpoint["record_count"]) if checkpoint else 0
 
             keyword_progress = {
                 "completed": 0,
@@ -323,15 +355,15 @@ def execute_patent_search(
                 provider_used = search_result.get("provider_used", selected_provider)
                 fallback_reason = search_result.get("fallback_reason")
             else:
-                if prior_records:
+                if restored_count:
                     _emit_progress(
                         progress_callback,
                         status_text=(
-                            f"Restored {len(prior_records):,} saved {language_name} patents; "
+                            f"Restored {restored_count:,} saved {language_name} patents; "
                             "continuing search"
                         ),
                         progress_percent=base_pct + 2,
-                        total_scanned=len(all_results) + len(prior_records),
+                        total_scanned=len(all_results) + restored_count,
                     )
 
                 def _on_search_batch(
@@ -346,6 +378,7 @@ def execute_patent_search(
                         total_from_api=int(meta.get("total_from_api") or 0),
                         resume_from_date=meta.get("resume_from_date"),
                     )
+                    _persist_active_search()
 
                 lens_resume: dict[str, Any] = {}
                 if isinstance(primary_connector, LensConnector):
@@ -358,6 +391,7 @@ def execute_patent_search(
                             int(checkpoint["total_from_api"]) if checkpoint else None
                         ),
                         "on_batch": _on_search_batch,
+                        "deadline": slice_deadline,
                     }
 
                 cache_complete = True
@@ -379,28 +413,32 @@ def execute_patent_search(
                     provider_used = selected_provider
                     fallback_reason = None
                 except Exception as primary_exc:
-                    saved = load_search_checkpoint(**cache_args)
-                    if saved and saved["records"] and isinstance(primary_connector, LensConnector):
-                        cache_complete = False
-                        search_result = {
-                            "data": saved["records"],
-                            "total_from_api": saved.get("total_from_api") or 0,
-                            "filtered_total": len(saved["records"]),
-                            "partial": True,
-                        }
-                        provider_used = selected_provider
-                        fallback_reason = None
+                    saved = load_search_checkpoint(**cache_args, include_records=False)
+                    saved_count = int(saved["record_count"]) if saved else 0
+                    fatal = any(
+                        f"Lens API error {code}" in str(primary_exc) for code in ("400", "401", "403")
+                    )
+                    if saved_count and isinstance(primary_connector, LensConnector) and not fatal:
                         logger.warning(
                             "Lens search for %s stopped after saving %d patents: %s",
                             language_name,
-                            len(saved["records"]),
+                            saved_count,
                             primary_exc,
                         )
+                        result_bundle.paused = True
                         result_bundle.warnings.append(
-                            f"{language_name} search stopped early with "
-                            f"{len(saved['records']):,} patents saved. "
-                            f"Run the search again to continue. ({primary_exc})"
+                            f"{language_name} search paused with {saved_count:,} patents saved. "
+                            "Continuing from the last save."
                         )
+                        _emit_progress(
+                            progress_callback,
+                            status_text=(
+                                f"Saved {saved_count:,} {language_name} patents. Continuing search..."
+                            ),
+                            progress_percent=base_pct,
+                            total_scanned=len(all_results) + saved_count,
+                        )
+                        return result_bundle
                     else:
                         logger.warning(
                             "Primary provider (%s) failed for %s: %s. Trying fallback provider.",
@@ -430,19 +468,33 @@ def execute_patent_search(
                                 f"Primary error: {primary_exc} | Fallback error: {fallback_exc}"
                             ) from fallback_exc
 
-                if cache_complete and prior_records:
-                    search_result["data"] = prior_records + list(search_result.get("data") or [])
-                    search_result["filtered_total"] = len(search_result["data"])
-
-                search_result["provider_used"] = provider_used
-                if fallback_reason:
-                    search_result["fallback_reason"] = fallback_reason
-
-                if cache_complete:
-                    set_cached_search_results(
-                        **cache_args,
-                        results=search_result,
+                if cached_result is None and search_result.get("time_slice"):
+                    saved_now = load_search_checkpoint(**cache_args, include_records=False)
+                    saved_count = int(saved_now["record_count"]) if saved_now else restored_count
+                    result_bundle.paused = True
+                    _emit_progress(
+                        progress_callback,
+                        status_text=(
+                            f"Saved {saved_count:,} {language_name} patents. Continuing search..."
+                        ),
+                        progress_percent=base_pct,
+                        total_scanned=len(all_results) + saved_count,
                     )
+                    return result_bundle
+
+                if cached_result is None:
+                    full_checkpoint = load_search_checkpoint(**cache_args, include_records=True)
+                    if full_checkpoint and full_checkpoint["records"]:
+                        search_result["data"] = full_checkpoint["records"]
+                        search_result["filtered_total"] = len(full_checkpoint["records"])
+                    search_result["provider_used"] = provider_used
+                    if fallback_reason:
+                        search_result["fallback_reason"] = fallback_reason
+                    if cache_complete:
+                        set_cached_search_results(
+                            **cache_args,
+                            results=search_result,
+                        )
 
             patents = search_result.get("data", [])
             added_count = 0
@@ -504,10 +556,14 @@ def execute_patent_search(
     result_bundle.raw_results = all_results
     result_bundle.search_diagnostics = search_diagnostics
 
+    if result_bundle.paused:
+        return result_bundle
+
     if not all_results:
         result_bundle.warnings.append(
             "No patents found matching your criteria across all selected languages."
         )
+        clear_active_search()
         return result_bundle
 
     _emit_progress(
@@ -561,4 +617,16 @@ def execute_patent_search(
 
     result_bundle.assessments = assessments
     result_bundle.dashboard = dashboard
+    clear_active_search()
     return result_bundle
+
+
+def load_interrupted_search() -> dict[str, Any] | None:
+    """Return execute_patent_search arguments for a search interrupted in the last 30 days."""
+    spec = load_active_search()
+    if not spec:
+        return None
+    for key in ("start_date", "end_date"):
+        if spec.get(key):
+            spec[key] = datetime.fromisoformat(spec[key])
+    return spec

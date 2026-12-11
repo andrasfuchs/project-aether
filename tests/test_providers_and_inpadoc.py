@@ -1,4 +1,5 @@
 import asyncio
+import time
 from xml.etree import ElementTree as ET
 
 from project_aether.tools.epo_api import EPOConnector
@@ -81,6 +82,43 @@ def test_lens_saves_each_page_and_resumes_after_the_scroll_dies():
     resumed = calls[2]
     assert resumed["sort"] == [{"date_published": "asc"}]
     assert resumed["query"]["bool"]["must"][0]["range"]["date_published"]["gte"] == "2001-01-02"
+
+
+def test_lens_saves_the_page_and_returns_when_the_minute_is_up():
+    connector = LensConnector(api_token="test-token")
+    calls: list[dict] = []
+
+    async def fake_search(payload):
+        calls.append(payload)
+        return {
+            "total": 4,
+            "scroll_id": "scroll-1",
+            "data": [
+                {"lens_id": "a", "date_published": "2001-01-01"},
+                {"lens_id": "b", "date_published": "2001-01-02"},
+            ],
+        }
+
+    connector.search_patents = fake_search  # type: ignore[method-assign]
+    saved: list[list[str]] = []
+
+    result = asyncio.run(
+        connector.search_by_jurisdiction(
+            jurisdiction=None,
+            start_date=None,
+            end_date="2026-12-11",
+            positive_keywords=[["spark"]],
+            negative_keywords=[],
+            limit=None,
+            deadline=time.monotonic(),
+            on_batch=lambda records, _meta: saved.append([row["lens_id"] for row in records]),
+        )
+    )
+
+    assert result["time_slice"] is True
+    assert [row["lens_id"] for row in result["data"]] == ["a", "b"]
+    assert saved == [["a", "b"]]
+    assert len(calls) == 1
 
 
 def test_epo_normalize_grouped_keywords():

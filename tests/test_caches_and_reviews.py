@@ -15,9 +15,12 @@ from project_aether.core.scoring_cache import (
 from project_aether.core.search_cache import (
     append_search_checkpoint,
     clean_expired_entries,
+    clear_active_search,
     get_cached_search_results,
+    load_active_search,
     load_search_cache,
     load_search_checkpoint,
+    save_active_search,
     set_cached_search_results,
 )
 from project_aether.core.translation_service import (
@@ -153,6 +156,11 @@ def test_search_checkpoint_appends_each_page_until_finished(tmp_path):
     assert checkpoint["fetched_ids"] == ["A", "B", "NEG"]
     assert checkpoint["resume_from_date"] == "2001-02-01"
     assert checkpoint["total_from_api"] == 3
+    ids_only = load_search_checkpoint(**args, include_records=False)
+    assert ids_only is not None
+    assert ids_only["records"] == []
+    assert ids_only["fetched_ids"] == ["A", "B", "NEG"]
+    assert ids_only["record_count"] == 2
 
     set_cached_search_results(**args, results={"data": checkpoint["records"]})
     assert load_search_checkpoint(**args) is None
@@ -191,6 +199,24 @@ def test_expired_search_checkpoint_is_removed(tmp_path):
 
     assert clean_expired_entries(cache) == 1
     assert list(cache_dir.glob("*.partial.*")) == []
+
+
+def test_active_search_roundtrip(tmp_path):
+    spec = {
+        "language_codes": ["EN"],
+        "language_names": ["English"],
+        "keyword_config": {"English": {"positive": [["spark"]], "negative": []}},
+        "start_date": None,
+        "end_date": "2026-12-11T00:00:00",
+        "force_refresh_search": False,
+    }
+    save_active_search(spec, tmp_path)
+    loaded = load_active_search(tmp_path)
+    assert loaded is not None
+    assert loaded["language_codes"] == ["EN"]
+    assert loaded["end_date"] == "2026-12-11T00:00:00"
+    clear_active_search(tmp_path)
+    assert load_active_search(tmp_path) is None
 
 
 def test_translation_cache_jsonl_roundtrip(tmp_path):

@@ -17,6 +17,7 @@ from project_aether.core.config import get_config
 
 CACHE_VERSION = 2
 CACHE_EXPIRATION_DAYS = 30
+SEARCH_SAVE_INTERVAL_SECONDS = 60
 
 logger = logging.getLogger("ProjectAether.SearchCache")
 
@@ -140,10 +141,14 @@ def _entry_file_path(
     return cache_dir / f"{prov}_{lang}_{cache_key[:16]}.json"
 
 
-def _partial_paths(entry_path: Path) -> tuple[Path, Path]:
-    """Return the append-only checkpoint and its small metadata file."""
+def _partial_paths(entry_path: Path) -> tuple[Path, Path, Path]:
+    """Return the checkpoint records, metadata, and fetched-id list."""
     stem = entry_path.with_suffix("")
-    return Path(f"{stem}.partial.jsonl"), Path(f"{stem}.partial.meta.json")
+    return (
+        Path(f"{stem}.partial.jsonl"),
+        Path(f"{stem}.partial.meta.json"),
+        Path(f"{stem}.partial.ids"),
+    )
 
 
 def _query_paths(
@@ -157,7 +162,7 @@ def _query_paths(
     patent_status_filter: list[str] | None,
     language: str,
     limit: int | None,
-) -> tuple[Path, Path, Path]:
+) -> tuple[Path, Path, Path, Path]:
     target_dir = Path(cache.get("dir") or get_search_cache_dir())
     cache_key = _make_cache_key(
         provider=provider,
@@ -173,8 +178,8 @@ def _query_paths(
     entry_path = _entry_file_path(
         target_dir, provider=provider, language=language, cache_key=cache_key
     )
-    jsonl_path, meta_path = _partial_paths(entry_path)
-    return entry_path, jsonl_path, meta_path
+    jsonl_path, meta_path, ids_path = _partial_paths(entry_path)
+    return entry_path, jsonl_path, meta_path, ids_path
 
 
 def _is_cache_entry_expired(cached_at: str) -> bool:
@@ -323,7 +328,7 @@ def append_search_checkpoint(
     resume_from_date: str | None,
 ) -> None:
     """Append one fetched page and fsync it before the next request."""
-    _entry_path, jsonl_path, meta_path = _query_paths(
+    _entry_path, jsonl_path, meta_path, ids_path = _query_paths(
         cache,
         provider,
         jurisdiction,
@@ -346,6 +351,11 @@ def append_search_checkpoint(
         handle.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
+    if fetched_ids:
+        with ids_path.open("a", encoding="utf-8") as handle:
+            handle.write("\n".join(fetched_ids) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
 
     record_count = len(records)
     fetched_count = len(fetched_ids)
@@ -385,9 +395,14 @@ def load_search_checkpoint(
     patent_status_filter: list[str] | None,
     language: str,
     limit: int | None,
+    include_records: bool = True,
 ) -> dict[str, Any] | None:
-    """Load an incomplete download. A finished cache file is not a checkpoint."""
-    _entry_path, jsonl_path, _meta_path = _query_paths(
+    """Load an incomplete download. A finished cache file is not a checkpoint.
+
+    Pass `include_records=False` to resume from the id list without reading
+    every saved patent back into memory.
+    """
+    _entry_path, jsonl_path, meta_path, ids_path = _query_paths(
         cache,
         provider,
         jurisdiction,
@@ -399,6 +414,27 @@ def load_search_checkpoint(
         language,
         limit,
     )
+    if not include_records and ids_path.exists() and meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            fetched_ids = []
+            seen_ids: set[str] = set()
+            for fetched_id in ids_path.read_text(encoding="utf-8").splitlines():
+                if fetched_id and fetched_id not in seen_ids:
+                    seen_ids.add(fetched_id)
+                    fetched_ids.append(fetched_id)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            meta = None
+        else:
+            if fetched_ids or int(meta.get("record_count") or 0):
+                return {
+                    "records": [],
+                    "fetched_ids": fetched_ids,
+                    "total_from_api": int(meta.get("total_from_api") or 0),
+                    "resume_from_date": meta.get("resume_from_date"),
+                    "record_count": int(meta.get("record_count") or 0),
+                }
+
     if not jsonl_path.exists():
         return None
 
@@ -428,7 +464,8 @@ def load_search_checkpoint(
                 continue
             if record_id:
                 seen_records.add(record_id)
-            records.append(record)
+            if include_records:
+                records.append(record)
         for fetched_id in item.get("fetched_ids") or []:
             fetched_text = str(fetched_id)
             if not fetched_text or fetched_text in seen_ids:
@@ -448,7 +485,7 @@ def load_search_checkpoint(
         "fetched_ids": fetched_ids,
         "total_from_api": total_from_api,
         "resume_from_date": resume_from_date,
-        "record_count": len(records),
+        "record_count": len(records) if include_records else len(seen_records),
     }
 
 
@@ -465,7 +502,7 @@ def discard_search_checkpoint(
     limit: int | None,
 ) -> None:
     """Remove the in-progress checkpoint after a finished cache file is written."""
-    _entry_path, jsonl_path, meta_path = _query_paths(
+    _entry_path, jsonl_path, meta_path, ids_path = _query_paths(
         cache,
         provider,
         jurisdiction,
@@ -477,7 +514,7 @@ def discard_search_checkpoint(
         language,
         limit,
     )
-    for path in (jsonl_path, meta_path):
+    for path in (jsonl_path, meta_path, ids_path):
         try:
             path.unlink(missing_ok=True)
         except OSError:
@@ -498,10 +535,9 @@ def clean_expired_entries(cache: dict[str, Any]) -> int:
             if cached_at and _is_cache_entry_expired(cached_at):
                 file_path.unlink()
                 if file_path.name.endswith(".partial.meta.json"):
-                    jsonl_path = Path(
-                        str(file_path).replace(".partial.meta.json", ".partial.jsonl")
-                    )
-                    jsonl_path.unlink(missing_ok=True)
+                    stem = str(file_path).replace(".partial.meta.json", "")
+                    Path(stem + ".partial.jsonl").unlink(missing_ok=True)
+                    Path(stem + ".partial.ids").unlink(missing_ok=True)
                 removed += 1
         except Exception as exc:
             logger.debug("Skipping unreadable search cache file %s: %s", file_path, exc)
@@ -515,7 +551,7 @@ def clear_search_cache(cache_dir: Path | None = None) -> int:
     if not target_dir.exists():
         return 0
     removed = 0
-    for pattern in ("*.json", "*.jsonl"):
+    for pattern in ("*.json", "*.jsonl", "*.ids"):
         for file_path in target_dir.glob(pattern):
             try:
                 file_path.unlink()
@@ -534,3 +570,49 @@ def get_search_cache_stats(cache_dir: Path | None = None) -> dict[str, Any]:
     total_size = sum(f.stat().st_size for f in files if f.exists())
     entry_count = sum(1 for f in files if not f.name.endswith(".partial.jsonl"))
     return {"entries": entry_count, "size_bytes": total_size, "path": str(target_dir)}
+
+
+def active_search_path(cache_dir: Path | None = None) -> Path:
+    """Path of the in-progress search that should resume after an interruption."""
+    return (cache_dir or get_search_cache_dir()) / "active_search.json"
+
+
+def save_active_search(spec: dict[str, Any], cache_dir: Path | None = None) -> None:
+    """Atomically store the arguments needed to continue an interrupted search."""
+    path = active_search_path(cache_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = dict(spec)
+    payload["cached_at"] = _utc_now().isoformat()
+    temporary = path.with_suffix(".json.tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def load_active_search(cache_dir: Path | None = None) -> dict[str, Any] | None:
+    """Return the interrupted-search arguments, or None when there is nothing to resume."""
+    path = active_search_path(cache_dir)
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    cached_at = payload.get("cached_at")
+    if cached_at and _is_cache_entry_expired(cached_at):
+        path.unlink(missing_ok=True)
+        return None
+    payload.pop("cached_at", None)
+    return payload
+
+
+def clear_active_search(cache_dir: Path | None = None) -> None:
+    """Drop the resume marker after a search finishes."""
+    try:
+        active_search_path(cache_dir).unlink(missing_ok=True)
+    except OSError:
+        pass

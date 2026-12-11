@@ -32,7 +32,10 @@ from project_aether.core.translation_service import (
     clear_translation_cache,
     get_translation_cache_stats,
 )
-from project_aether.services.search import execute_patent_search
+from project_aether.services.search import (
+    execute_patent_search,
+    load_interrupted_search,
+)
 from project_aether.tools.inpadoc import INPADOC_CODES
 from project_aether.ui.analysis import render_deep_dive_tab
 from project_aether.ui.dashboard import (
@@ -221,6 +224,8 @@ def _render_masthead(config) -> None:
 
 def main() -> None:
     _init_session_state()
+    if "search_paused" not in st.session_state:
+        st.session_state["search_paused"] = load_interrupted_search() is not None
 
     (
         config,
@@ -251,38 +256,55 @@ def main() -> None:
     with tab_dashboard:
         dashboard_container = st.empty()
 
-        if run_mission:
+        continuing = bool(st.session_state.get("search_paused"))
+        if run_mission or continuing:
             if not config.is_epo_configured and not config.is_lens_configured:
                 st.error("Analysis aborted: both Lens primary provider and EPO fallback are unconfigured.")
+                st.session_state["search_paused"] = False
             else:
                 if not config.is_patent_provider_configured and config.is_fallback_provider_configured:
                     st.warning(
                         f"Primary provider ({config.normalized_patent_provider.upper()}) unavailable. "
                         "Running with fallback provider."
                     )
-                st.session_state.pop("dashboard", None)
+                if run_mission and not continuing:
+                    st.session_state.pop("dashboard", None)
                 try:
-                    run_result = execute_patent_search(
-                        language_codes=selected_language_codes,
-                        language_names=selected_language_names,
-                        keyword_config=st.session_state["keyword_config"],
-                        keyword_cache=st.session_state["keyword_cache"],
-                        start_date=start_date,
-                        end_date=end_date,
-                        jurisdiction=selected_jurisdiction,
-                        patent_status_filter=selected_statuses,
-                        patents_per_language=st.session_state["patents_per_language"],
-                        scoring_model=st.session_state["llm_scoring_model"],
-                        scoring_thinking_level=st.session_state["llm_scoring_thinking_level"],
-                        scoring_system_prompt=st.session_state["llm_scoring_system_prompt"],
-                        keyword_model=st.session_state["llm_keyword_model"],
-                        keyword_thinking_level=st.session_state["llm_keyword_thinking_level"],
-                        relevance_threshold=st.session_state["relevance_threshold"],
-                        high_threshold=st.session_state["high_priority_threshold"],
-                        use_calibration_examples=st.session_state["use_calibration_examples"],
-                        force_refresh_search=force_refresh,
-                        progress_callback=lambda ev: render_dashboard_progress(dashboard_container, ev),
-                    )
+                    def _show_progress(event: object) -> None:
+                        render_dashboard_progress(dashboard_container, event)
+
+                    resume_spec = None if run_mission else load_interrupted_search()
+                    if resume_spec:
+                        run_result = execute_patent_search(
+                            **resume_spec,
+                            progress_callback=_show_progress,
+                        )
+                    else:
+                        run_result = execute_patent_search(
+                            language_codes=selected_language_codes,
+                            language_names=selected_language_names,
+                            keyword_config=st.session_state["keyword_config"],
+                            keyword_cache=st.session_state["keyword_cache"],
+                            start_date=start_date,
+                            end_date=end_date,
+                            jurisdiction=selected_jurisdiction,
+                            patent_status_filter=selected_statuses,
+                            patents_per_language=st.session_state["patents_per_language"],
+                            scoring_model=st.session_state["llm_scoring_model"],
+                            scoring_thinking_level=st.session_state["llm_scoring_thinking_level"],
+                            scoring_system_prompt=st.session_state["llm_scoring_system_prompt"],
+                            keyword_model=st.session_state["llm_keyword_model"],
+                            keyword_thinking_level=st.session_state["llm_keyword_thinking_level"],
+                            relevance_threshold=st.session_state["relevance_threshold"],
+                            high_threshold=st.session_state["high_priority_threshold"],
+                            use_calibration_examples=st.session_state["use_calibration_examples"],
+                            force_refresh_search=bool(run_mission and force_refresh),
+                            progress_callback=_show_progress,
+                        )
+                    if run_result.paused:
+                        st.session_state["search_paused"] = True
+                        st.rerun()
+                    st.session_state["search_paused"] = False
                     for err in run_result.errors:
                         st.error(err)
                     for warn in run_result.warnings:
@@ -301,6 +323,7 @@ def main() -> None:
                         "Try again later or check https://ai.dev/rate-limit."
                     )
                 except Exception as exc:
+                    st.session_state["search_paused"] = False
                     st.error(f"Analysis failed: {exc}")
                     logger.exception("Analysis failed")
         else:

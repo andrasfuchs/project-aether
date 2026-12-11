@@ -6,6 +6,7 @@ Follows the implementation plan from Section 10.1.
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
@@ -447,6 +448,7 @@ class LensConnector:
         skip_ids: set[str] | None = None,
         known_total: int | None = None,
         on_batch: Callable[[list[dict[str, Any]], dict[str, Any]], None] | None = None,
+        deadline: float | None = None,
     ) -> dict:
         """
         Search Lens and invoke `on_batch` after every page.
@@ -474,6 +476,7 @@ class LensConnector:
         use_scroll = target_limit > batch_size
         max_scroll_restarts = 12
         restarts = 0
+        time_slice_hit = False
 
         if skip_ids and progress_callback:
             _emit_fetch_progress(
@@ -570,6 +573,9 @@ class LensConnector:
                                 target_limit=target_limit,
                             )
 
+                    if deadline is not None and time.monotonic() >= deadline:
+                        time_slice_hit = True
+                        break
                     if not scroll_id or not use_scroll:
                         break
                     if total_from_api and len(skip_ids) >= total_from_api:
@@ -596,6 +602,7 @@ class LensConnector:
         final_result["data"] = filtered_results
         final_result["filtered_total"] = len(filtered_results)
         final_result["total_from_api"] = total_from_api
+        final_result["time_slice"] = time_slice_hit
         
         # Generate detailed logging
         if jurisdiction:
