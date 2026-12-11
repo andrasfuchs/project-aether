@@ -12,7 +12,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -656,6 +656,110 @@ def _load_json_file(path: Path) -> Any:
     return orjson.loads(raw)
 
 
+_SLIM_BIBLIO_KEYS = ("invention_title", "classifications_ipcr", "classifications_cpc")
+_SLIM_PARTY_KEYS = ("applicants", "inventors")
+
+
+def _slim_cached_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Drop family trees and citation lists so a saved search fits in memory."""
+    record.pop("families", None)
+    biblio = record.get("biblio")
+    if isinstance(biblio, dict):
+        slim_biblio = {key: biblio[key] for key in _SLIM_BIBLIO_KEYS if key in biblio}
+        parties = biblio.get("parties")
+        if isinstance(parties, dict):
+            slim_parties = {key: parties[key] for key in _SLIM_PARTY_KEYS if key in parties}
+            if slim_parties:
+                slim_biblio["parties"] = slim_parties
+        record["biblio"] = slim_biblio
+    release_patent_full_text(record)
+    return record
+
+
+def _read_slim_search_entry(
+    path: Path,
+    on_progress: Callable[[int], None] | None = None,
+) -> dict[str, Any]:
+    """Stream a saved search and keep only the fields scoring needs.
+
+    Parsing the whole file at once turns a few hundred megabytes of JSON into
+    well over a gigabyte of objects and gets the hosted app killed.
+    """
+    decoder = json.JSONDecoder()
+    with path.open("r", encoding="utf-8") as handle:
+        window = ""
+        marker = -1
+        while marker < 0:
+            chunk = handle.read(1 << 20)
+            if not chunk:
+                break
+            window += chunk
+            results_at = window.find('"results":')
+            if results_at >= 0:
+                marker = window.find('"data":[', results_at)
+            if marker < 0 and len(window) > 8_000_000:
+                break
+        if marker < 0:
+            entry = json.loads(window)
+            results = entry.get("results")
+            if isinstance(results, dict) and isinstance(results.get("data"), list):
+                results["data"] = [
+                    _slim_cached_record(row) if isinstance(row, dict) else row
+                    for row in results["data"]
+                ]
+            return entry
+
+        header_text = window[:marker].rstrip().removesuffix(",")
+        entry = json.loads(header_text + "}}")
+        window = window[marker + len('"data":') :].lstrip().removeprefix("[")
+        records: list[Any] = []
+        while True:
+            window = window.lstrip()
+            if not window:
+                chunk = handle.read(1 << 20)
+                if not chunk:
+                    break
+                window += chunk
+                continue
+            if window[0] == "]":
+                window = window[1:]
+                break
+            if window[0] == ",":
+                window = window[1:]
+                continue
+            try:
+                record, end = decoder.raw_decode(window)
+            except json.JSONDecodeError:
+                chunk = handle.read(1 << 20)
+                if not chunk:
+                    raise
+                window += chunk
+                continue
+            if isinstance(record, dict):
+                records.append(_slim_cached_record(record))
+            window = window[end:]
+            if on_progress is not None and len(records) % 500 == 0:
+                on_progress(len(records))
+            if len(records) % 50 == 0:
+                time.sleep(0)
+        tail = window + handle.read()
+
+    results = entry.get("results")
+    if not isinstance(results, dict):
+        results = {}
+        entry["results"] = results
+    tail = tail.lstrip()
+    if tail.startswith(","):
+        extra, _end = decoder.raw_decode('{"_":null' + tail)
+        for key, value in extra.items():
+            if key != "_":
+                results[key] = value
+    results["data"] = records
+    if on_progress is not None:
+        on_progress(len(records))
+    return entry
+
+
 def get_cached_search_results(
     cache: dict[str, Any],
     provider: str | None,
@@ -667,6 +771,9 @@ def get_cached_search_results(
     patent_status_filter: list[str] | None,
     language: str,
     limit: int | None,
+    *,
+    slim: bool = False,
+    on_progress: Callable[[int], None] | None = None,
 ) -> dict[str, Any] | None:
     """Retrieve cached search results for exact query parameters if not expired."""
     target_dir = Path(cache.get("dir") or get_search_cache_dir())
@@ -686,8 +793,12 @@ def get_cached_search_results(
         if not file_path.exists():
             return None
         try:
-            entry = _load_json_file(file_path)
+            if slim:
+                entry = _read_slim_search_entry(file_path, on_progress)
+            else:
+                entry = _load_json_file(file_path)
         except Exception:
+            logger.exception("Could not read search cache %s", file_path.name)
             return None
 
         cached_at = entry.get("cached_at")

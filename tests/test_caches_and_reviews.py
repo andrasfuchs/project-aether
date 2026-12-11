@@ -123,6 +123,66 @@ def test_search_cache_unbounded_ignores_end_date(tmp_path):
     assert hit["data"][0]["record_id"] == "R1"
 
 
+def test_slim_cache_read_drops_family_and_citation_bulk(tmp_path):
+    cache_dir = tmp_path / "search_cache"
+    cache = load_search_cache(cache_dir)
+    args = {
+        "cache": cache,
+        "provider": "lens",
+        "jurisdiction": None,
+        "start_date": "2020-01-01",
+        "end_date": "2026-12-11",
+        "positive_keywords": [["spark"]],
+        "negative_keywords": [],
+        "patent_status_filter": None,
+        "language": "EN",
+        "limit": None,
+    }
+    set_cached_search_results(
+        **args,
+        results={
+            "total_from_api": 1,
+            "provider_used": "lens",
+            "data": [
+                {
+                    "record_id": "R1",
+                    "lens_id": "R1",
+                    "date_published": "2020-01-02",
+                    "abstract": [{"lang": "en", "text": "a spark gap"}],
+                    "families": {"simple_family": {"members": [{"lens_id": "other"}]}},
+                    "biblio": {
+                        "invention_title": [{"text": "Spark gap", "lang": "en"}],
+                        "parties": {
+                            "applicants": [{"name": "Ada"}],
+                            "owners": [{"name": "a very long owner list"}],
+                        },
+                        "classifications_ipcr": [{"symbol": "H01T"}],
+                        "references_cited": {"citations": [{"patcit": {"lens_id": "cite"}}]},
+                    },
+                    "legal_status": {"patent_status": "ACTIVE"},
+                }
+            ],
+        },
+    )
+    seen: list[int] = []
+    hit = get_cached_search_results(**args, slim=True, on_progress=seen.append)
+    assert hit is not None
+    assert hit["total_from_api"] == 1
+    assert hit["provider_used"] == "lens"
+    row = hit["data"][0]
+    assert row["record_id"] == "R1"
+    assert "families" not in row
+    assert row["biblio"]["invention_title"][0]["text"] == "Spark gap"
+    assert row["biblio"]["parties"]["applicants"][0]["name"] == "Ada"
+    assert "owners" not in row["biblio"]["parties"]
+    assert "references_cited" not in row["biblio"]
+    assert row["biblio"]["classifications_ipcr"][0]["symbol"] == "H01T"
+    assert seen == [1]
+    full = get_cached_search_results(**args)
+    assert full is not None
+    assert "families" in full["data"][0]
+
+
 def test_search_checkpoint_appends_each_page_until_finished(tmp_path):
     cache_dir = tmp_path / "search_cache"
     cache = load_search_cache(cache_dir)

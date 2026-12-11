@@ -327,7 +327,23 @@ def execute_patent_search(
             if force_refresh_search:
                 discard_search_checkpoint(**cache_args, including_full_text=True)
             else:
-                cached_result = get_cached_search_results(**cache_args)
+                def _on_cache_read(
+                    count: int,
+                    _base_pct: int = base_pct,
+                    _lang_name: str = language_name,
+                ) -> None:
+                    _emit_progress(
+                        progress_callback,
+                        status_text=f"Reading saved {_lang_name} patents ({count:,})",
+                        progress_percent=max(8, _base_pct),
+                        total_scanned=count,
+                    )
+
+                cached_result = get_cached_search_results(
+                    **cache_args,
+                    slim=True,
+                    on_progress=_on_cache_read,
+                )
                 if cached_result is None:
                     checkpoint = load_search_checkpoint(**cache_args, include_records=False)
             restored_count = int(checkpoint["record_count"]) if checkpoint else 0
