@@ -365,11 +365,12 @@ def execute_patent_search(
                     if keyword_short:
                         status_text += f" ({keyword_short})"
 
+                fetched_now = int(event.get("completed") or 0)
                 _emit_progress(
                     progress_callback,
                     status_text=status_text,
                     progress_percent=pct,
-                    total_scanned=len(all_results),
+                    total_scanned=max(len(all_results), fetched_now),
                 )
 
             extend_from: dict[str, Any] | None = None

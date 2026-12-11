@@ -121,6 +121,40 @@ def test_lens_saves_the_page_and_returns_when_the_minute_is_up():
     assert len(calls) == 1
 
 
+def test_lens_resume_keeps_reporting_when_a_page_is_already_saved():
+    connector = LensConnector(api_token="test-token")
+
+    async def fake_search(_payload):
+        await asyncio.sleep(0.01)
+        return {
+            "total": 2,
+            "data": [{"lens_id": "a", "date_published": "2001-01-01"}],
+        }
+
+    connector.search_patents = fake_search  # type: ignore[method-assign]
+    events: list[dict] = []
+    result = asyncio.run(
+        connector.search_by_jurisdiction(
+            jurisdiction=None,
+            start_date=None,
+            end_date="2026-12-11",
+            positive_keywords=[["spark"]],
+            negative_keywords=[],
+            limit=None,
+            skip_ids={"a"},
+            known_total=2,
+            progress_callback=events.append,
+        )
+    )
+
+    messages = [str(event["message"]) for event in events]
+    assert result["data"] == []
+    assert any(message.startswith("restored") for message in messages)
+    assert any(message.startswith("waiting on Lens") for message in messages)
+    assert any("already downloaded" in message for message in messages)
+    assert events[-1]["completed"] == 1
+
+
 def test_epo_normalize_grouped_keywords():
     normalized = EPOConnector._normalize_keyword_list(
         [["spark", "electric discharge"], ["hydrogen", "spark"]]

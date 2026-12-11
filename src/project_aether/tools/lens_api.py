@@ -117,6 +117,7 @@ def _emit_fetch_progress(
     total_from_api: int,
     target_limit: float,
     resumed: bool = False,
+    detail: str | None = None,
 ) -> None:
     if total_from_api:
         expected_total = int(min(target_limit, total_from_api))
@@ -124,7 +125,9 @@ def _emit_fetch_progress(
         expected_total = int(target_limit)
     else:
         expected_total = fetched
-    if resumed and fetched:
+    if detail:
+        message = detail
+    elif resumed and fetched:
         message = f"restored {fetched:,} saved patents, continuing..."
     elif total_from_api:
         message = f"found {fetched:,} of {int(total_from_api):,} patents"
@@ -198,6 +201,44 @@ class LensConnector:
         )
         normalized.setdefault("provider_api_url", "https://api.lens.org/patent/search")
         return normalized
+
+    async def _search_patents_with_wait_status(
+        self,
+        query: dict[str, Any],
+        progress_callback: Callable[[dict[str, Any]], None] | None,
+        *,
+        fetched: int,
+        total_from_api: int,
+        target_limit: float,
+    ) -> dict[str, Any]:
+        """Keep the dashboard moving while a Lens page request is in flight."""
+        if progress_callback is None:
+            return await self.search_patents(query)
+
+        stop = asyncio.Event()
+
+        async def _pulse() -> None:
+            started = time.monotonic()
+            while not stop.is_set():
+                elapsed = int(time.monotonic() - started)
+                _emit_fetch_progress(
+                    progress_callback,
+                    fetched=fetched,
+                    total_from_api=total_from_api,
+                    target_limit=target_limit,
+                    detail=f"waiting on Lens, {elapsed}s ({fetched:,} saved)",
+                )
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=1)
+                except TimeoutError:
+                    continue
+
+        pulse = asyncio.create_task(_pulse())
+        try:
+            return await self.search_patents(query)
+        finally:
+            stop.set()
+            await pulse
 
     async def _check_rate_limit(self):
         """
@@ -544,7 +585,13 @@ class LensConnector:
                         if scroll_id
                         else base_query
                     )
-                    result = await self.search_patents(current_query)
+                    result = await self._search_patents_with_wait_status(
+                        current_query,
+                        progress_callback,
+                        fetched=len(skip_ids),
+                        total_from_api=total_from_api,
+                        target_limit=target_limit,
+                    )
                     if not final_result:
                         final_result = result
 
@@ -581,24 +628,29 @@ class LensConnector:
 
                     resume_date = page_date
                     filtered_results.extend(kept)
-                    if new_ids:
-                        if on_batch:
-                            on_batch(
-                                kept,
-                                {
-                                    "fetched_ids": new_ids,
-                                    "fetched_raw": len(skip_ids),
-                                    "total_from_api": total_from_api,
-                                    "resume_from_date": resume_date,
-                                },
+                    if new_ids and on_batch:
+                        on_batch(
+                            kept,
+                            {
+                                "fetched_ids": new_ids,
+                                "fetched_raw": len(skip_ids),
+                                "total_from_api": total_from_api,
+                                "resume_from_date": resume_date,
+                            },
+                        )
+                    if progress_callback:
+                        detail = None
+                        if not new_ids:
+                            detail = (
+                                f"{len(skip_ids):,} saved, this page was already downloaded"
                             )
-                        if progress_callback:
-                            _emit_fetch_progress(
-                                progress_callback,
-                                fetched=len(skip_ids),
-                                total_from_api=total_from_api,
-                                target_limit=target_limit,
-                            )
+                        _emit_fetch_progress(
+                            progress_callback,
+                            fetched=len(skip_ids),
+                            total_from_api=total_from_api,
+                            target_limit=target_limit,
+                            detail=detail,
+                        )
 
                     if deadline is not None and time.monotonic() >= deadline:
                         time_slice_hit = True
