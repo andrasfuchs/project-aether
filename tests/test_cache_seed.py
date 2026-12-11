@@ -32,6 +32,33 @@ def test_present_files_are_kept_unless_replacement_is_confirmed(tmp_path, monkey
     ]
 
 
+def test_a_short_score_file_is_fetched_again(tmp_path, monkeypatch):
+    scores = CacheSeed("abc", "scores.jsonl", "Gemini scores", 100)
+    patents = CacheSeed("def", "search.json", "Saved patent list", 4)
+    (tmp_path / "scores.jsonl").write_bytes(b"x" * 10)
+    (tmp_path / "search.json").write_bytes(b"yyyy")
+    monkeypatch.setattr(cache_seed, "CACHE_SEEDS", (scores, patents))
+
+    assert [seed.relative_path for seed in seeds_to_fetch(overwrite=False, data_dir=tmp_path)] == [
+        "scores.jsonl"
+    ]
+
+
+def test_download_rejects_a_body_shorter_than_content_length(tmp_path):
+    seed = CacheSeed("abc", "scores.jsonl", "Gemini scores", 4)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"abcdefghij", headers={"content-length": "20"})
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(RuntimeError, match="stopped at"),
+    ):
+        download_cache_seeds([seed], data_dir=tmp_path, client=client)
+
+    assert not (tmp_path / "scores.jsonl").exists()
+
+
 def test_download_writes_the_file_and_drops_the_partial(tmp_path):
     seed = CacheSeed("abc", "nested/scores.jsonl", "Gemini scores", 4)
 

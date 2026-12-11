@@ -44,11 +44,7 @@ from project_aether.core.translation_service import (
     clear_translation_cache,
     get_translation_cache_stats,
 )
-from project_aether.services.cache_seed import (
-    CacheSeed,
-    download_cache_seeds,
-    seeds_to_fetch,
-)
+from project_aether.services.cache_seed import CACHE_SEEDS, download_cache_seeds
 from project_aether.services.search import load_interrupted_search
 from project_aether.services.search_job import (
     live_assessments,
@@ -372,32 +368,43 @@ def _watch_running_search() -> None:
     )
 
 
-@st.dialog("Download saved patents and scores")
-def _cache_seed_dialog(pending: list[CacheSeed], replacing: list[str]) -> None:
-    """Ask before a startup download, and again before replacing files already here."""
-    names = " and ".join(seed.label.lower() for seed in pending)
-    if replacing:
-        st.warning("This replaces the files already on this server: " + ", ".join(replacing) + ".")
+def _cache_seed_for(kind: str):
+    """Return the shared search file or the shared scores file."""
+    if kind == "search":
+        return CACHE_SEEDS[1]
+    return CACHE_SEEDS[0]
+
+
+@st.dialog("Replace the cache file")
+def _bootstrap_cache_dialog(kind: str) -> None:
+    """Warn before a bootstrap download replaces the file already on this server."""
+    seed = _cache_seed_for(kind)
+    if kind == "search":
+        st.warning(
+            "This replaces the search cache on this server with the shared patent list "
+            "(about 304 MB), whatever size the current file is. "
+            "Later runs reuse those patents instead of downloading them from Lens again. "
+            "Reviewer grades in the database are not changed."
+        )
     else:
-        st.write(f"Download the shared {names}.")
-    st.caption(
-        "The patent list is about 304 MB and the scores about 43 MB. "
-        "Reviewer grades in the database are not changed."
-    )
-    download, skip = st.columns(2)
-    if download.button("Download", type="primary", width="stretch"):
-        st.session_state["cache_seed_run"] = True
-        st.session_state["cache_seed_overwrite"] = bool(replacing)
-        st.session_state["cache_seed_force"] = False
+        st.warning(
+            "This replaces the scoring cache on this server with the shared Gemini scores "
+            "(about 43 MB), whatever size the current file is. "
+            "A patent is not sent to Gemini again when its saved score matches the current "
+            "instructions. Reviewer grades in the database are not changed."
+        )
+    replace, cancel = st.columns(2)
+    if replace.button("Replace the file", type="primary", width="stretch"):
+        st.session_state["cache_seed_run"] = seed.relative_path
+        st.session_state.pop("cache_seed_confirm", None)
         st.rerun()
-    if skip.button("Not now", width="stretch"):
-        st.session_state["cache_seed_declined"] = True
-        st.session_state["cache_seed_force"] = False
+    if cancel.button("Cancel", width="stretch"):
+        st.session_state.pop("cache_seed_confirm", None)
         st.rerun()
 
 
-def _download_cache_seed(overwrite: bool) -> None:
-    seeds = seeds_to_fetch(overwrite=overwrite)
+def _download_cache_seed(relative_path: str) -> None:
+    seeds = [seed for seed in CACHE_SEEDS if seed.relative_path == relative_path]
     if not seeds:
         return
     progress = st.progress(0.0, text="Starting the download.")
@@ -418,23 +425,8 @@ def _download_cache_seed(overwrite: bool) -> None:
         progress.empty()
         st.error(str(exc))
         return
-    progress.progress(1.0, text="Saved patents and scores are ready.")
+    progress.progress(1.0, text=f"{seeds[0].label} replaced.")
     st.rerun()
-
-
-def _offer_cache_seed() -> None:
-    if st.session_state.pop("cache_seed_run", False):
-        _download_cache_seed(bool(st.session_state.pop("cache_seed_overwrite", False)))
-        return
-    force = bool(st.session_state.get("cache_seed_force"))
-    if not force and st.session_state.get("cache_seed_declined"):
-        return
-    pending = seeds_to_fetch(overwrite=force)
-    if not pending:
-        st.session_state["cache_seed_force"] = False
-        return
-    replacing = [seed.label for seed in pending if seed.is_present()]
-    _cache_seed_dialog(pending, replacing)
 
 
 def main() -> None:
@@ -442,7 +434,11 @@ def main() -> None:
     # Older sessions kept every patent, claims included, for the whole visit.
     st.session_state.pop("all_raw_results", None)
     st.session_state["search_paused"] = load_interrupted_search() is not None
-    _offer_cache_seed()
+    pending_seed = st.session_state.pop("cache_seed_run", None)
+    if isinstance(pending_seed, str):
+        _download_cache_seed(pending_seed)
+    elif st.session_state.get("cache_seed_confirm"):
+        _bootstrap_cache_dialog(str(st.session_state["cache_seed_confirm"]))
 
     (
         config,
@@ -726,6 +722,9 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
             if st.button("Clear search cache", width="stretch"):
                 removed = clear_search_cache()
                 st.success(f"Removed {removed} search cache file(s).")
+            if st.button("Bootstrap search cache", width="stretch"):
+                st.session_state["cache_seed_confirm"] = "search"
+                st.rerun()
         with cc2:
             st.markdown(
                 f"""
@@ -740,6 +739,9 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
             if st.button("Clear scoring cache", width="stretch"):
                 removed = clear_scoring_cache()
                 st.success(f"Cleared {removed} scoring cache entry/entries.")
+            if st.button("Bootstrap scoring cache", width="stretch"):
+                st.session_state["cache_seed_confirm"] = "scoring"
+                st.rerun()
         with cc3:
             st.markdown(
                 f"""
@@ -756,16 +758,6 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
                 st.success(f"Cleared {removed} translation cache entry/entries.")
 
         st.markdown("---")
-        if st.button("Download saved patents and scores", width="stretch"):
-            st.session_state["cache_seed_force"] = True
-            st.session_state["cache_seed_declined"] = False
-            st.rerun()
-        st.caption(
-            "Downloads the shared patent list and Gemini scores. "
-            "You confirm before anything already on this server is replaced. "
-            "Reviewer grades stay in the database."
-        )
-
         with st.expander("Search diagnostics", expanded=False):
             diagnostics = st.session_state.get("search_diagnostics", [])
             if diagnostics:

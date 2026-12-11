@@ -41,13 +41,14 @@ CACHE_SEEDS: tuple[CacheSeed, ...] = (
         file_id=_SCORING_FILE_ID,
         relative_path="scoring_cache.jsonl",
         label="Gemini scores",
-        min_bytes=1_000_000,
+        # The shared file is 45,352,783 bytes. A few megabytes is an older partial cache.
+        min_bytes=45_000_000,
     ),
     CacheSeed(
         file_id=_SEARCH_FILE_ID,
         relative_path="search_cache/lens_EN_c12eac173b388568.json",
         label="Saved patent list",
-        min_bytes=50_000_000,
+        min_bytes=300_000_000,
     ),
 )
 
@@ -117,6 +118,11 @@ def _download_one(
                     received += len(chunk)
                     if on_progress is not None:
                         on_progress(seed.label, received, total)
+        if total is not None and received != total:
+            raise RuntimeError(
+                f"{seed.label} stopped at {received:,} of {total:,} bytes. "
+                "The shared file did not come through."
+            )
         if received < seed.min_bytes:
             raise RuntimeError(
                 f"{seed.label} download was only {received:,} bytes. "
