@@ -755,6 +755,13 @@ def render_deep_dive_tab(assessments) -> None:
 
     sorted_assessments = sorted(assessments, key=lambda a: a.relevance_score, reverse=True)
     available_record_ids = [a.record_id for a in sorted_assessments]
+    option_labels = {
+        a.record_id: (
+            f"[{a.relevance_score:.0f}] {a.jurisdiction} {a.doc_number} · "
+            f"{a.title_en or a.title or 'Untitled'}"
+        )
+        for a in sorted_assessments
+    }
 
     # Only seed a missing/invalid selector. A results-row click writes this key
     # when that selection changes; copying it on every run snaps the dropdown back.
@@ -777,14 +784,7 @@ def render_deep_dive_tab(assessments) -> None:
         selected_record_id = st.selectbox(
             "Select Patent",
             options=available_record_ids,
-            format_func=lambda x: next(
-                (
-                    f"[{a.relevance_score:.0f}] {a.jurisdiction} {a.doc_number} · {a.title_en or a.title or 'Untitled'}"
-                    for a in sorted_assessments
-                    if a.record_id == x
-                ),
-                x,
-            ),
+            format_func=lambda record_id: option_labels.get(record_id, record_id),
             label_visibility="collapsed",
             key="analysis_record_selector",
         )

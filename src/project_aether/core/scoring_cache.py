@@ -1,5 +1,8 @@
 """
 Append-only JSONL cache utilities for LLM patent scoring results.
+
+Scores are kept until the cache is cleared. A score is reused only when the
+patent text, scoring prompt, model, and thinking level are unchanged.
 """
 
 from __future__ import annotations
@@ -42,6 +45,11 @@ def _empty_scoring_cache() -> dict[str, Any]:
     }
 
 
+def prompt_hash(system_message: str) -> str:
+    """Hash the resolved scoring prompt once per batch."""
+    return hashlib.sha256((system_message or "").encode("utf-8")).hexdigest()[:16]
+
+
 def make_score_cache_key(
     record_id: str,
     title: str,
@@ -49,12 +57,14 @@ def make_score_cache_key(
     system_message: str,
     model: str,
     thinking_level: str = "low",
+    *,
+    cached_prompt_hash: str | None = None,
 ) -> str:
     """Build a deterministic cache key sensitive to record, text, prompt, model, and effort."""
     rid = (record_id or "").strip()
-    prompt_hash = hashlib.sha256((system_message or "").encode("utf-8")).hexdigest()[:16]
+    digest = cached_prompt_hash or prompt_hash(system_message)
     text_hash = hashlib.sha256(f"{title}\n{abstract}".encode()).hexdigest()[:16]
-    payload = f"{rid}|{model}|{thinking_level}|{prompt_hash}|{text_hash}"
+    payload = f"{rid}|{model}|{thinking_level}|{digest}|{text_hash}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -153,12 +163,22 @@ def get_cached_score(
     system_message: str,
     model: str,
     thinking_level: str = "low",
+    *,
+    cached_prompt_hash: str | None = None,
 ) -> dict[str, Any] | None:
     """Retrieve a cached score matching record, text, prompt, model, and thinking level."""
     rid = (record_id or "").strip()
     if not rid:
         return None
-    key = make_score_cache_key(rid, title, abstract, system_message, model, thinking_level)
+    key = make_score_cache_key(
+        rid,
+        title,
+        abstract,
+        system_message,
+        model,
+        thinking_level,
+        cached_prompt_hash=cached_prompt_hash,
+    )
     entry = cache.get("entries", {}).get(key)
     return entry if isinstance(entry, dict) else None
 

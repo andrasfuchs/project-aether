@@ -6,12 +6,14 @@ and intelligence triage of patent records.
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,6 +32,7 @@ from project_aether.core.llm_scoring import (
 from project_aether.core.scoring_cache import (
     get_cached_score,
     load_scoring_cache,
+    prompt_hash,
     set_cached_score,
 )
 from project_aether.tools.inpadoc import (
@@ -42,6 +45,13 @@ logger = logging.getLogger("AnalystAgent")
 
 _executor = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_SCORING)
 _scoring_cache_lock = threading.Lock()
+_ui_yield = itertools.count()
+
+
+def _yield_to_ui() -> None:
+    """Let the page paint while a large cached batch is rebuilt."""
+    if next(_ui_yield) % 15 == 0:
+        time.sleep(0.03)
 
 
 class PatentScoringResponse(BaseModel):
@@ -82,6 +92,47 @@ def _extract_party_names(parties_data: Any) -> list[str]:
         if name and isinstance(name, str):
             names.append(name.strip())
     return names
+
+
+def _scoring_text(patent_record: dict[str, Any]) -> tuple[str, str, str]:
+    """Record id, title, and abstract used for the scoring cache key."""
+    record_id = str(
+        patent_record.get("record_id")
+        or patent_record.get("lens_id")
+        or patent_record.get("epo_id")
+        or "UNKNOWN"
+    )
+    title_data = _safe_get_nested(patent_record, "biblio.invention_title")
+    if isinstance(title_data, list) and title_data:
+        first = title_data[0]
+        title = first.get("text", "Untitled") if isinstance(first, dict) else str(first)
+    elif isinstance(title_data, dict):
+        title = title_data.get("text", "Untitled")
+    elif isinstance(title_data, str):
+        title = title_data
+    else:
+        title = "Untitled"
+
+    abstract_data = patent_record.get("abstract_en") or patent_record.get("abstract", "")
+    if isinstance(abstract_data, list) and abstract_data:
+        en_item = next(
+            (item for item in abstract_data if isinstance(item, dict) and item.get("lang") == "en"),
+            None,
+        )
+        chosen = en_item or abstract_data[0]
+        abstract = chosen.get("text", "") if isinstance(chosen, dict) else str(chosen)
+    else:
+        abstract = str(abstract_data) if abstract_data else ""
+    return record_id, title, abstract
+
+
+@dataclass
+class BatchScoreResult:
+    """Scores finished so far. Stopped runs still include every patent already in the cache."""
+
+    assessments: list[PatentAssessment]
+    stopped: bool = False
+    quota_message: str | None = None
 
 
 @dataclass
@@ -195,6 +246,7 @@ class AnalystAgent:
             self.false_positive_keywords,
             calibration_examples=self.calibration_examples,
         )
+        self._prompt_hash = prompt_hash(self._resolved_system_prompt)
 
         self.high_value_classifications = {
             "G21B 3/00",  # Low temperature nuclear fusion
@@ -207,14 +259,15 @@ class AnalystAgent:
         self,
         patent_record: dict[str, Any],
         progress_callback: Callable[..., Any] | None = None,
-    ) -> PatentAssessment:
+        *,
+        ignore_cache: bool = False,
+        cache_only: bool = False,
+    ) -> PatentAssessment | None:
         _ = progress_callback
-        record_id = (
-            patent_record.get("record_id")
-            or patent_record.get("lens_id")
-            or patent_record.get("epo_id")
-            or "UNKNOWN"
-        )
+        record_id, title, abstract = _scoring_text(patent_record)
+        if cache_only and not self._has_cached_score(record_id, title, abstract):
+            _yield_to_ui()
+            return None
         lens_id = patent_record.get("lens_id")
         epo_id = patent_record.get("epo_id")
         provider_name = patent_record.get("provider_name", "unknown")
@@ -224,17 +277,6 @@ class AnalystAgent:
         doc_number = patent_record.get("doc_number", "UNKNOWN")
         date_published = patent_record.get("date_published")
 
-        title_data = _safe_get_nested(patent_record, "biblio.invention_title")
-        if isinstance(title_data, list) and title_data:
-            first = title_data[0]
-            title = first.get("text", "Untitled") if isinstance(first, dict) else str(first)
-        elif isinstance(title_data, dict):
-            title = title_data.get("text", "Untitled")
-        elif isinstance(title_data, str):
-            title = title_data
-        else:
-            title = "Untitled"
-
         inventors = _extract_party_names(
             _safe_get_nested(patent_record, "biblio.parties.inventors", [])
         )
@@ -243,18 +285,6 @@ class AnalystAgent:
         )
 
         status_analysis = analyze_legal_status(patent_record)
-
-        # Prefer English abstract if already available on record, otherwise native abstract
-        abstract_data = patent_record.get("abstract_en") or patent_record.get("abstract", "")
-        if isinstance(abstract_data, list) and abstract_data:
-            en_item = next(
-                (a for a in abstract_data if isinstance(a, dict) and a.get("lang") == "en"),
-                None,
-            )
-            chosen = en_item or abstract_data[0]
-            abstract = chosen.get("text", "") if isinstance(chosen, dict) else str(chosen)
-        else:
-            abstract = str(abstract_data) if abstract_data else ""
 
         claims = str(patent_record.get("claim_excerpt") or "")
         if not claims:
@@ -278,6 +308,7 @@ class AnalystAgent:
             jurisdiction=jurisdiction,
             classifications=all_classifications,
             status_summary=status_analysis.interpretation,
+            ignore_cache=ignore_cache,
         )
         relevance_score = llm_result["score"]
         title_en = llm_result.get("title_en") or patent_record.get("title_en") or None
@@ -304,7 +335,7 @@ class AnalystAgent:
             classification_tags,
         )
 
-        return PatentAssessment(
+        assessment = PatentAssessment(
             record_id=record_id,
             lens_id=lens_id,
             epo_id=epo_id,
@@ -330,6 +361,8 @@ class AnalystAgent:
             intelligence_value=intelligence_value,
             summary=summary,
         )
+        _yield_to_ui()
+        return assessment
 
     def _calculate_relevance_score(self, text: str) -> float:
         """Fallback keyword-based relevance score when LLM key is absent."""
@@ -346,16 +379,7 @@ class AnalystAgent:
             score += 10
         return max(0.0, min(100.0, score))
 
-    def _score_with_llm(
-        self,
-        *,
-        record_id: str,
-        title: str,
-        abstract: str,
-        jurisdiction: str,
-        classifications: list[str],
-        status_summary: str,
-    ) -> dict[str, Any]:
+    def _has_cached_score(self, record_id: str, title: str, abstract: str) -> bool:
         with _scoring_cache_lock:
             cached = get_cached_score(
                 self.scoring_cache,
@@ -365,7 +389,34 @@ class AnalystAgent:
                 self._resolved_system_prompt,
                 self.scoring_model,
                 self.scoring_thinking_level,
+                cached_prompt_hash=self._prompt_hash,
             )
+        return cached is not None
+
+    def _score_with_llm(
+        self,
+        *,
+        record_id: str,
+        title: str,
+        abstract: str,
+        jurisdiction: str,
+        classifications: list[str],
+        status_summary: str,
+        ignore_cache: bool = False,
+    ) -> dict[str, Any]:
+        cached = None
+        if not ignore_cache:
+            with _scoring_cache_lock:
+                cached = get_cached_score(
+                    self.scoring_cache,
+                    record_id,
+                    title,
+                    abstract,
+                    self._resolved_system_prompt,
+                    self.scoring_model,
+                    self.scoring_thinking_level,
+                    cached_prompt_hash=self._prompt_hash,
+                )
         if cached:
             cached_score = float(cached.get("score", 0.0))
             logger.debug(
@@ -559,26 +610,172 @@ class AnalystAgent:
         self,
         patent_records: list[dict[str, Any]],
         progress_callback: Callable[[int, int, str, PatentAssessment | None], None] | None = None,
+        *,
+        ignore_cache: bool = False,
+        cache_only: bool = False,
+        stop_event: threading.Event | None = None,
+    ) -> BatchScoreResult:
+        total = len(patent_records)
+        if cache_only:
+            collected, stopped = self._load_cached_assessments(
+                patent_records,
+                progress_callback=progress_callback,
+                stop_event=stop_event,
+            )
+            ordered = self._assessments_in_record_order(patent_records, collected)
+            return BatchScoreResult(assessments=ordered, stopped=stopped)
+        records = patent_records
+        collected, stopped, quota_message = self._score_records(
+            records,
+            ignore_cache=ignore_cache,
+            cache_only=cache_only,
+            stop_event=stop_event,
+            progress_callback=progress_callback,
+            total=total,
+            completed_offset=0,
+            status_label="Loading saved scores" if cache_only else "Analyzed",
+        )
+        if (stopped or quota_message) and not cache_only:
+            done_ids = {assessment.record_id for assessment in collected}
+            saved_records = []
+            for record in patent_records:
+                record_id, title, abstract = _scoring_text(record)
+                if record_id in done_ids or not self._has_cached_score(record_id, title, abstract):
+                    continue
+                saved_records.append(record)
+            if saved_records:
+                extra, _, extra_quota = self._score_records(
+                    saved_records,
+                    ignore_cache=False,
+                    cache_only=True,
+                    stop_event=None,
+                    progress_callback=progress_callback,
+                    total=total,
+                    completed_offset=len(collected),
+                    status_label="Loading saved scores",
+                )
+                quota_message = quota_message or extra_quota
+                collected.extend(extra)
+        ordered = self._assessments_in_record_order(patent_records, collected)
+        high_n = sum(1 for item in ordered if item.intelligence_value == "HIGH")
+        med_n = sum(1 for item in ordered if item.intelligence_value == "MEDIUM")
+        low_n = len(ordered) - high_n - med_n
+        logger.info(
+            "Batch scoring %s: %d/%d patents (HIGH=%d, MEDIUM=%d, LOW=%d)",
+            "stopped" if stopped or quota_message else "complete",
+            len(ordered),
+            total,
+            high_n,
+            med_n,
+            low_n,
+        )
+        return BatchScoreResult(
+            assessments=ordered,
+            stopped=stopped,
+            quota_message=quota_message,
+        )
+
+    def _assessments_in_record_order(
+        self,
+        patent_records: list[dict[str, Any]],
+        assessments: list[PatentAssessment],
     ) -> list[PatentAssessment]:
-        assessments_by_index: list[PatentAssessment | None] = [None] * len(patent_records)
-        completed_count = 0
+        by_id = {assessment.record_id: assessment for assessment in assessments}
+        ordered: list[PatentAssessment] = []
+        seen: set[str] = set()
+        for record in patent_records:
+            record_id = _scoring_text(record)[0]
+            assessment = by_id.get(record_id)
+            if assessment is not None and record_id not in seen:
+                ordered.append(assessment)
+                seen.add(record_id)
+        return ordered
 
-        future_to_index = {
-            _executor.submit(self.analyze_patent, record): index
-            for index, record in enumerate(patent_records)
+    def _load_cached_assessments(
+        self,
+        patent_records: list[dict[str, Any]],
+        *,
+        progress_callback: Callable[[int, int, str, PatentAssessment | None], None] | None,
+        stop_event: threading.Event | None,
+    ) -> tuple[list[PatentAssessment], bool]:
+        """Read saved scores on this thread so the page can show each one as it loads."""
+        total = len(patent_records)
+        collected: list[PatentAssessment] = []
+        latest: PatentAssessment | None = None
+        for checked, record in enumerate(patent_records, start=1):
+            if stop_event is not None and stop_event.is_set():
+                return collected, True
+            record_id, title, abstract = _scoring_text(record)
+            if self._has_cached_score(record_id, title, abstract):
+                assessment = self.analyze_patent(record, cache_only=True)
+                if assessment is not None:
+                    collected.append(assessment)
+                    latest = assessment
+                    if assessment.intelligence_value == "HIGH":
+                        logger.info(
+                            "🎯 HIGH VALUE TARGET: %s (%s) - %s",
+                            assessment.record_id,
+                            assessment.jurisdiction,
+                            assessment.summary,
+                        )
+            report = latest is not None or checked % 200 == 0 or checked == total
+            if report and progress_callback is not None:
+                progress_callback(
+                    checked,
+                    total,
+                    f"Loading saved scores {len(collected):,} found · checked {checked:,}/{total:,}",
+                    latest,
+                )
+                latest = None
+            if checked % 25 == 0:
+                time.sleep(0)
+        return collected, False
+
+    def _score_records(
+        self,
+        patent_records: list[dict[str, Any]],
+        *,
+        ignore_cache: bool,
+        cache_only: bool,
+        stop_event: threading.Event | None,
+        progress_callback: Callable[[int, int, str, PatentAssessment | None], None] | None,
+        total: int,
+        completed_offset: int,
+        status_label: str,
+    ) -> tuple[list[PatentAssessment], bool, str | None]:
+        if not patent_records:
+            return [], False, None
+
+        future_to_record = {
+            _executor.submit(
+                self.analyze_patent,
+                record,
+                ignore_cache=ignore_cache,
+                cache_only=cache_only,
+            ): record
+            for record in patent_records
         }
+        pending = set(future_to_record)
+        collected: list[PatentAssessment] = []
+        completed = completed_offset
+        stopped = False
+        quota_message: str | None = None
 
-        for future in as_completed(future_to_index):
-            index = future_to_index[future]
+        def _take(future: Any) -> None:
+            nonlocal completed, quota_message
+            if future.cancelled():
+                return
             try:
                 assessment = future.result()
-                assessments_by_index[index] = assessment
-                completed_count += 1
-
-                if progress_callback:
-                    msg = f"Analyzed {completed_count}/{len(patent_records)} patents"
-                    progress_callback(completed_count, len(patent_records), msg, assessment)
-
+            except QuotaExhaustedError as exc:
+                quota_message = str(exc)
+                return
+            except Exception as exc:
+                logger.error("Failed to analyze patent: %s", exc)
+                assessment = None
+            completed += 1
+            if assessment is not None:
+                collected.append(assessment)
                 if assessment.intelligence_value == "HIGH":
                     logger.info(
                         "🎯 HIGH VALUE TARGET: %s (%s) - %s",
@@ -586,30 +783,73 @@ class AnalystAgent:
                         assessment.jurisdiction,
                         assessment.summary,
                     )
-            except QuotaExhaustedError:
-                for pending in future_to_index:
-                    pending.cancel()
-                raise
-            except Exception as exc:
-                logger.error("Failed to analyze patent: %s", exc)
-                completed_count += 1
-                if progress_callback:
-                    msg = f"Analyzed {completed_count}/{len(patent_records)} patents"
-                    progress_callback(completed_count, len(patent_records), msg, None)
+            if progress_callback:
+                progress_callback(
+                    completed,
+                    total,
+                    f"{status_label} {completed}/{total} patents",
+                    assessment,
+                )
 
-        results = [a for a in assessments_by_index if a is not None]
-        high_n = sum(1 for a in results if a.intelligence_value == "HIGH")
-        med_n = sum(1 for a in results if a.intelligence_value == "MEDIUM")
-        low_n = len(results) - high_n - med_n
-        logger.info(
-            "Batch scoring complete: %d/%d patents (HIGH=%d, MEDIUM=%d, LOW=%d)",
-            len(results),
-            len(patent_records),
-            high_n,
-            med_n,
-            low_n,
-        )
-        return results
+        while pending:
+            user_stop = stop_event is not None and stop_event.is_set()
+            if user_stop or quota_message:
+                stopped = user_stop
+                still_running = []
+                for future in list(pending):
+                    if future.done():
+                        _take(future)
+                    elif not future.cancel():
+                        still_running.append(future)
+                if still_running:
+                    finished, _ = wait(still_running, timeout=45)
+                    for future in finished:
+                        _take(future)
+                break
+            finished, pending = wait(pending, timeout=0.4, return_when=FIRST_COMPLETED)
+            for future in finished:
+                _take(future)
+        return collected, stopped, quota_message
 
     def filter_high_priority(self, assessments: list[PatentAssessment]) -> list[PatentAssessment]:
         return [a for a in assessments if a.intelligence_value == "HIGH"]
+
+
+def patents_for_reevaluation(
+    records: list[dict[str, Any]],
+    assessments: list[PatentAssessment],
+    *,
+    score_min: float,
+    score_max: float,
+) -> list[dict[str, Any]]:
+    """Patents whose current score is inside the range, inclusive."""
+    low = min(float(score_min), float(score_max))
+    high = max(float(score_min), float(score_max))
+    selected = {
+        assessment.record_id
+        for assessment in assessments
+        if low <= float(getattr(assessment, "relevance_score", -1.0)) <= high
+    }
+    chosen: list[dict[str, Any]] = []
+    for record in records:
+        record_id = str(record.get("record_id") or record.get("lens_id") or record.get("epo_id") or "")
+        if record_id in selected:
+            chosen.append(record)
+    return chosen
+
+
+def merge_reevaluated_assessments(
+    existing: list[PatentAssessment],
+    updated: list[PatentAssessment],
+) -> list[PatentAssessment]:
+    """Replace matching patents and keep the previous order for the rest."""
+    by_id = {assessment.record_id: assessment for assessment in existing}
+    for assessment in updated:
+        by_id[assessment.record_id] = assessment
+    order = [assessment.record_id for assessment in existing]
+    seen = set(order)
+    merged = [by_id[record_id] for record_id in order if record_id in by_id]
+    for assessment in updated:
+        if assessment.record_id not in seen:
+            merged.append(assessment)
+    return merged

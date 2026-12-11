@@ -432,7 +432,34 @@ class LensConnector:
             query["size"] = limit
         
         return query
-    
+
+    async def count_results(
+        self,
+        jurisdiction: str | None,
+        start_date: str | None,
+        end_date: str | None = None,
+        positive_keywords: list[list[str]] | None = None,
+        negative_keywords: list[str] | None = None,
+        patent_status_filter: list[str] | None = None,
+        language: str = "EN",
+    ) -> int:
+        """Return the Lens hit count for this query without downloading the patents."""
+        jurisdictions = [jurisdiction] if jurisdiction else None
+        query = self.build_keyword_search_query(
+            jurisdictions,
+            start_date,
+            end_date,
+            positive_keywords=positive_keywords,
+            negative_keywords=negative_keywords,
+            patent_status_filter=patent_status_filter,
+            language=language,
+            limit=1,
+        )
+        query["include"] = ["lens_id"]
+        query["size"] = 1
+        result = await self.search_patents(query)
+        return int(result.get("total") or 0)
+
     async def search_by_jurisdiction(
         self,
         jurisdiction: str | None,

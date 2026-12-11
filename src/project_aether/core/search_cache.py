@@ -21,7 +21,9 @@ from typing import Any
 from project_aether.core.config import get_config
 
 CACHE_VERSION = 2
-CACHE_EXPIRATION_DAYS = 30
+# Finished downloads and checkpoints stay until the user clears the cache.
+# A different query (keywords, language, jurisdiction, or limit) is a new file.
+CACHE_EXPIRATION_DAYS = None
 SEARCH_SAVE_INTERVAL_SECONDS = 60
 
 logger = logging.getLogger("ProjectAether.SearchCache")
@@ -318,20 +320,47 @@ def _write_index(path: Path, index: dict[str, int]) -> None:
     os.replace(temporary, path)
 
 
+def search_refresh_action(cached_total: int, fresh_total: int | None) -> str:
+    """Return `use` when the saved download still matches Lens, otherwise `extend`."""
+    if fresh_total is None or fresh_total <= max(0, int(cached_total)):
+        return "use"
+    return "extend"
+
+
+def cached_search_frontier(records: list[dict[str, Any]]) -> tuple[str | None, set[str]]:
+    """Latest publication date and saved ids, so a later run can fetch only newer patents."""
+    latest: str | None = None
+    saved_ids: set[str] = set()
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        record_id = _patent_record_id(record)
+        if record_id:
+            saved_ids.add(record_id)
+        published = record.get("date_published")
+        if isinstance(published, str) and published:
+            day = published[:10]
+            if latest is None or day > latest:
+                latest = day
+    return latest, saved_ids
+
+
 def _preserve_partial_locked(entry_path: Path, jsonl_path: Path) -> list[dict[str, Any]] | None:
-    """Move a checkpoint onto the full-text store and return slim copies."""
+    """Append a checkpoint to the full-text store and return slim copies of its new patents."""
     if not jsonl_path.exists():
         return None
     full_path, idx_path = _full_paths(entry_path)
+    base_offset = full_path.stat().st_size if full_path.exists() else 0
     slim: list[dict[str, Any]] = []
-    index: dict[str, int] = {}
-    seen: set[str] = set()
-    with jsonl_path.open("rb") as handle:
+    index: dict[str, int] = _load_index(idx_path) if base_offset else {}
+    seen: set[str] = set(index)
+    with jsonl_path.open("rb") as source, full_path.open("ab") as target:
         while True:
-            offset = handle.tell()
-            raw = handle.readline()
+            offset = source.tell()
+            raw = source.readline()
             if not raw:
                 break
+            target.write(raw)
             if not raw.strip():
                 continue
             try:
@@ -346,11 +375,13 @@ def _preserve_partial_locked(entry_path: Path, jsonl_path: Path) -> list[dict[st
                     continue
                 if record_id:
                     seen.add(record_id)
-                    index[record_id] = offset
+                    index[record_id] = base_offset + offset
                 release_patent_full_text(record)
                 slim.append(record)
+        target.flush()
+        os.fsync(target.fileno())
     _write_index(idx_path, index)
-    os.replace(jsonl_path, full_path)
+    jsonl_path.unlink(missing_ok=True)
     return slim
 
 
@@ -590,6 +621,8 @@ def load_slim_patents(
 
 
 def _is_cache_entry_expired(cached_at: str) -> bool:
+    if CACHE_EXPIRATION_DAYS is None:
+        return False
     try:
         cached_time = datetime.fromisoformat(cached_at)
         if cached_time.tzinfo is None:
@@ -611,6 +644,16 @@ def load_search_cache(cache_dir: Path | None = None) -> dict[str, Any]:
 def save_search_cache(cache: dict[str, Any], cache_dir: Path | None = None) -> None:
     """No-op compatibility helper; per-query files are written directly on set."""
     _ = cache, cache_dir
+
+
+def _load_json_file(path: Path) -> Any:
+    """Read a cache file. orjson parses large files without holding the UI as long."""
+    raw = path.read_bytes()
+    try:
+        import orjson
+    except ImportError:
+        return json.loads(raw)
+    return orjson.loads(raw)
 
 
 def get_cached_search_results(
@@ -643,8 +686,7 @@ def get_cached_search_results(
         if not file_path.exists():
             return None
         try:
-            with file_path.open("r", encoding="utf-8") as handle:
-                entry = json.load(handle)
+            entry = _load_json_file(file_path)
         except Exception:
             return None
 
@@ -707,10 +749,25 @@ def set_cached_search_results(
         "results": results,
     }
     with _exclusive_file_lock(file_path):
+        full_path, _idx_path = _full_paths(file_path)
+        extending = full_path.exists() and _jsonl_path.exists()
         preserved = _preserve_partial_locked(file_path, _jsonl_path)
         if preserved is not None:
-            results["data"] = preserved
-            results["filtered_total"] = len(preserved)
+            if extending:
+                prior = [row for row in results.get("data") or [] if isinstance(row, dict)]
+                seen_ids = {_patent_record_id(row) for row in prior}
+                merged = list(prior)
+                for record in preserved:
+                    record_id = _patent_record_id(record)
+                    if record_id and record_id in seen_ids:
+                        continue
+                    if record_id:
+                        seen_ids.add(record_id)
+                    merged.append(record)
+                results["data"] = merged
+            else:
+                results["data"] = preserved
+            results["filtered_total"] = len(results["data"])
         _slim_result_payload_locked(file_path, results)
         temporary = file_path.with_suffix(".json.tmp")
         with temporary.open("w", encoding="utf-8") as handle:

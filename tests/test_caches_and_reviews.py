@@ -19,6 +19,7 @@ from project_aether.core.search_cache import (
     _exclusive_file_lock,
     append_search_checkpoint,
     cached_search_filename,
+    cached_search_frontier,
     clean_expired_entries,
     clear_active_search,
     get_cached_search_results,
@@ -28,6 +29,7 @@ from project_aether.core.search_cache import (
     load_search_checkpoint,
     release_patent_full_text,
     save_active_search,
+    search_refresh_action,
     set_cached_search_results,
 )
 from project_aether.core.translation_service import (
@@ -276,7 +278,78 @@ def test_finished_cache_spills_claims_the_first_time_it_is_read(tmp_path):
     assert loaded["claims"][0]["claim_text"][0].startswith("Plasma discharge")
 
 
-def test_expired_search_checkpoint_is_removed(tmp_path):
+def test_same_lens_total_reuses_the_cache_and_a_higher_total_extends_it():
+    assert search_refresh_action(100, 100) == "use"
+    assert search_refresh_action(100, 90) == "use"
+    assert search_refresh_action(100, None) == "use"
+    assert search_refresh_action(100, 104) == "extend"
+
+
+def test_newer_patents_are_added_without_dropping_the_saved_search(tmp_path):
+    cache_dir = tmp_path / "search_cache"
+    cache = load_search_cache(cache_dir)
+    args = {
+        "cache": cache,
+        "provider": "lens",
+        "jurisdiction": None,
+        "start_date": None,
+        "end_date": "2026-12-11",
+        "positive_keywords": [["hydrogen"]],
+        "negative_keywords": [],
+        "patent_status_filter": None,
+        "language": "EN",
+        "limit": None,
+    }
+    append_search_checkpoint(
+        **args,
+        records=[
+            {
+                "record_id": "OLD",
+                "date_published": "2001-01-01",
+                "claims": [{"claim_text": ["An old hydrogen cell."]}],
+            }
+        ],
+        fetched_ids=["OLD"],
+        total_from_api=1,
+        resume_from_date="2001-01-01",
+    )
+    set_cached_search_results(**args, results={"data": [], "total_from_api": 1})
+    assert load_cached_patent("OLD", cache_dir=cache_dir)["claims"][0]["claim_text"][0].startswith(
+        "An old"
+    )
+
+    append_search_checkpoint(
+        **args,
+        records=[
+            {
+                "record_id": "NEW",
+                "date_published": "2026-12-01",
+                "claims": [{"claim_text": ["A new hydrogen spark."]}],
+            }
+        ],
+        fetched_ids=["NEW"],
+        total_from_api=2,
+        resume_from_date="2026-12-01",
+    )
+    saved = get_cached_search_results(**args)
+    frontier, saved_ids = cached_search_frontier(saved["data"])
+    assert frontier == "2001-01-01"
+    assert saved_ids == {"OLD"}
+    set_cached_search_results(
+        **args,
+        results={"data": saved["data"], "total_from_api": 2},
+    )
+    merged = get_cached_search_results(**args)
+    assert [row["record_id"] for row in merged["data"]] == ["OLD", "NEW"]
+    assert "claims" not in merged["data"][1]
+    loaded = load_cached_patent("NEW", cache_dir=cache_dir)
+    assert loaded["claims"][0]["claim_text"][0].startswith("A new hydrogen")
+    assert load_cached_patent("OLD", cache_dir=cache_dir)["claims"][0]["claim_text"][0].startswith(
+        "An old"
+    )
+
+
+def test_old_search_checkpoint_is_kept(tmp_path):
     cache_dir = tmp_path / "search_cache"
     cache = load_search_cache(cache_dir)
     args = {
@@ -305,8 +378,8 @@ def test_expired_search_checkpoint_is_removed(tmp_path):
     )
     meta_path.write_text(meta, encoding="utf-8")
 
-    assert clean_expired_entries(cache) == 1
-    assert list(cache_dir.glob("*.partial.*")) == []
+    assert clean_expired_entries(cache) == 0
+    assert list(cache_dir.glob("*.partial.jsonl"))
 
 
 def test_active_search_roundtrip(tmp_path):

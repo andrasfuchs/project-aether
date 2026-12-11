@@ -8,7 +8,11 @@ import logging
 
 import streamlit as st
 
-from project_aether.agents.analyst import AnalystAgent
+from project_aether.agents.analyst import (
+    AnalystAgent,
+    merge_reevaluated_assessments,
+    patents_for_reevaluation,
+)
 from project_aether.core.config import get_config
 from project_aether.core.keyword_helpers import get_active_english_keywords
 from project_aether.core.keyword_translation import (
@@ -20,7 +24,11 @@ from project_aether.core.llm import (
     THINKING_LEVELS,
     QuotaExhaustedError,
 )
-from project_aether.core.llm_scoring import DEFAULT_SCORING_SYSTEM_PROMPT
+from project_aether.core.llm_scoring import (
+    DEFAULT_SCORING_SYSTEM_PROMPT,
+    format_usd_amount,
+    typical_reevaluation_cost_usd,
+)
 from project_aether.core.log_stream import install_log_stream_handler
 from project_aether.core.reviews import build_calibration_prompt_block
 from project_aether.core.scoring_cache import (
@@ -36,9 +44,14 @@ from project_aether.core.translation_service import (
     clear_translation_cache,
     get_translation_cache_stats,
 )
-from project_aether.services.search import (
-    execute_patent_search,
-    load_interrupted_search,
+from project_aether.services.search import load_interrupted_search
+from project_aether.services.search_job import (
+    live_assessments,
+    request_search_stop,
+    search_job_running,
+    search_job_view,
+    start_search_job,
+    take_search_job_result,
 )
 from project_aether.tools.inpadoc import INPADOC_CODES
 from project_aether.ui.analysis import render_deep_dive_tab
@@ -226,12 +239,139 @@ def _render_masthead(config) -> None:
     )
 
 
+def _apply_score_run(selected: list, *, ignore_cache: bool, merge: bool, verb: str) -> None:
+    """Score the selected patents and store the dashboard rows."""
+    existing = list(st.session_state.get("assessments") or [])
+    cal = build_calibration_prompt_block() if st.session_state["use_calibration_examples"] else ""
+    analyst = AnalystAgent(
+        keyword_config=st.session_state["keyword_config"],
+        scoring_system_prompt=st.session_state["llm_scoring_system_prompt"],
+        scoring_model=st.session_state["llm_scoring_model"],
+        scoring_thinking_level=st.session_state["llm_scoring_thinking_level"],
+        relevance_threshold=st.session_state["relevance_threshold"],
+        high_threshold=st.session_state["high_priority_threshold"],
+        calibration_examples=cal,
+    )
+    working = "Re-evaluating" if ignore_cache else "Re-scoring"
+    with st.spinner(f"{working} {len(selected):,} patents..."):
+        updated_batch = analyst.analyze_batch(selected, ignore_cache=ignore_cache)
+    if updated_batch.quota_message:
+        st.error(updated_batch.quota_message)
+    updated = updated_batch.assessments
+    assessments = merge_reevaluated_assessments(existing, updated) if merge else updated
+    st.session_state["assessments"] = assessments
+    st.session_state["dashboard"] = ArtifactGenerator().create_dashboard_artifact(
+        assessments=[item.to_dict() for item in assessments],
+        jurisdictions=["ALL"],
+    )
+    st.success(f"{verb} {len(updated):,} patents.")
+    st.rerun(scope="app")
+
+
+@st.fragment
+def _render_reevaluate_panel() -> None:
+    """Range slider and price. Moving a handle reruns this panel and refreshes the price."""
+    existing = list(st.session_state.get("assessments") or [])
+    medium_floor = round(float(st.session_state.get("relevance_threshold", 40)))
+    medium_floor = min(100, max(0, medium_floor))
+    if st.session_state.get("_reevaluate_range_anchor") != medium_floor:
+        st.session_state["reevaluate_score_range"] = (max(0, medium_floor - 10), medium_floor)
+        st.session_state["_reevaluate_range_anchor"] = medium_floor
+    score_min, score_max = st.slider(
+        "Scores to re-evaluate",
+        min_value=0,
+        max_value=100,
+        key="reevaluate_score_range",
+        help=(
+            "Patents whose current score is inside this range are sent to Gemini again. "
+            "The handles start 10 points below the medium line and on that line."
+        ),
+    )
+    in_range = sum(
+        1
+        for assessment in existing
+        if score_min <= float(getattr(assessment, "relevance_score", -1.0)) <= score_max
+    )
+    calibration_on = bool(st.session_state.get("use_calibration_examples"))
+    reevaluate_cost = format_usd_amount(
+        typical_reevaluation_cost_usd(in_range, calibration=calibration_on)
+    )
+    st.caption(f"{in_range:,} patents between {score_min} and {score_max}.")
+    if not st.button(f"Re-evaluate for {reevaluate_cost}", disabled=not in_range):
+        return
+    if not existing:
+        st.warning("Score the search once before re-evaluating a score range.")
+        return
+    try:
+        selected = patents_for_reevaluation(
+            load_slim_patents(st.session_state.get("search_result_files") or []),
+            existing,
+            score_min=score_min,
+            score_max=score_max,
+        )
+    except QuotaExhaustedError as exc:
+        st.error(str(exc))
+        return
+    if not selected:
+        st.warning("No current scores are inside this range.")
+        return
+    try:
+        _apply_score_run(selected, ignore_cache=True, merge=True, verb="Re-evaluated")
+    except QuotaExhaustedError as exc:
+        st.error(str(exc))
+
+
+def _apply_finished_search_job() -> bool:
+    """Store a finished background search in the session. Returns True when there was one."""
+    result, error = take_search_job_result()
+    if result is None and error is None:
+        return False
+    errors = [error] if error else []
+    warnings: list[str] = []
+    if result is not None:
+        errors.extend(result.errors)
+        warnings.extend(result.warnings)
+        st.session_state["keyword_cache"] = result.keyword_cache
+        st.session_state["search_result_files"] = result.result_files
+        st.session_state["search_diagnostics"] = result.search_diagnostics
+        st.session_state["scoring_note"] = result.scoring_note or ""
+        if result.assessments:
+            st.session_state["assessments"] = result.assessments
+            st.session_state["dashboard"] = result.dashboard
+    st.session_state["search_errors"] = errors
+    st.session_state["search_warnings"] = warnings
+    return True
+
+
+@st.fragment(run_every=1)
+def _watch_running_search() -> None:
+    """Refresh the progress line once a second without redrawing the rest of the app."""
+    view = search_job_view()
+    if not view.running:
+        if _apply_finished_search_job():
+            st.rerun(scope="app")
+        return
+    if view.progress is not None:
+        render_dashboard_progress(view.progress)
+    else:
+        st.info("Starting the search.")
+    st.button(
+        "Stop and browse scored patents",
+        type="primary",
+        on_click=request_search_stop,
+        key="stop_scoring_button",
+    )
+    st.caption(
+        "Scoring stops after the patents already sent to Gemini. "
+        "Saved scores stay available in Search Results and Detailed Analysis."
+    )
+
+
 def main() -> None:
     _init_session_state()
     # Older sessions kept every patent, claims included, for the whole visit.
     st.session_state.pop("all_raw_results", None)
-    if "search_paused" not in st.session_state:
-        st.session_state["search_paused"] = load_interrupted_search() is not None
+    st.session_state["search_paused"] = load_interrupted_search() is not None
 
     (
         config,
@@ -258,108 +398,121 @@ def main() -> None:
         ]
     )
 
+    def _mission_kwargs(*, score_cached_only: bool) -> dict[str, object]:
+        """Saved search when one is paused, otherwise the sidebar query."""
+        spec = load_interrupted_search() if st.session_state.get("search_paused") else None
+        scoring = {
+            "scoring_model": st.session_state["llm_scoring_model"],
+            "scoring_thinking_level": st.session_state["llm_scoring_thinking_level"],
+            "scoring_system_prompt": st.session_state["llm_scoring_system_prompt"],
+            "keyword_model": st.session_state["llm_keyword_model"],
+            "keyword_thinking_level": st.session_state["llm_keyword_thinking_level"],
+            "relevance_threshold": st.session_state["relevance_threshold"],
+            "high_threshold": st.session_state["high_priority_threshold"],
+            "use_calibration_examples": st.session_state["use_calibration_examples"],
+            "force_refresh_search": bool(force_refresh),
+            "keyword_cache": st.session_state["keyword_cache"],
+            "score_cached_only": score_cached_only,
+        }
+        if spec:
+            spec.update(scoring)
+            return spec
+        return {
+            "language_codes": selected_language_codes,
+            "language_names": selected_language_names,
+            "keyword_config": st.session_state["keyword_config"],
+            "start_date": start_date,
+            "end_date": end_date,
+            "jurisdiction": selected_jurisdiction,
+            "patent_status_filter": selected_statuses,
+            "patents_per_language": st.session_state["patents_per_language"],
+            **scoring,
+        }
+
     # --- DASHBOARD TAB ---
     with tab_dashboard:
-        dashboard_container = st.empty()
-
-        continuing = bool(st.session_state.get("search_paused"))
-        if run_mission or continuing:
+        if run_mission:
             if not config.is_epo_configured and not config.is_lens_configured:
                 st.error("Analysis aborted: both Lens primary provider and EPO fallback are unconfigured.")
-                st.session_state["search_paused"] = False
             else:
                 if not config.is_patent_provider_configured and config.is_fallback_provider_configured:
                     st.warning(
                         f"Primary provider ({config.normalized_patent_provider.upper()}) unavailable. "
                         "Running with fallback provider."
                     )
-                if run_mission and not continuing:
-                    st.session_state.pop("dashboard", None)
-                try:
-                    def _show_progress(event: object) -> None:
-                        render_dashboard_progress(dashboard_container, event)
+                if start_search_job(**_mission_kwargs(score_cached_only=False)):
+                    st.session_state["search_errors"] = []
+                    st.session_state["search_warnings"] = []
+                    st.session_state["scoring_note"] = ""
+                    st.rerun()
 
-                    resume_spec = None if run_mission else load_interrupted_search()
-                    if resume_spec:
-                        run_result = execute_patent_search(
-                            **resume_spec,
-                            progress_callback=_show_progress,
-                        )
-                    else:
-                        run_result = execute_patent_search(
-                            language_codes=selected_language_codes,
-                            language_names=selected_language_names,
-                            keyword_config=st.session_state["keyword_config"],
-                            keyword_cache=st.session_state["keyword_cache"],
-                            start_date=start_date,
-                            end_date=end_date,
-                            jurisdiction=selected_jurisdiction,
-                            patent_status_filter=selected_statuses,
-                            patents_per_language=st.session_state["patents_per_language"],
-                            scoring_model=st.session_state["llm_scoring_model"],
-                            scoring_thinking_level=st.session_state["llm_scoring_thinking_level"],
-                            scoring_system_prompt=st.session_state["llm_scoring_system_prompt"],
-                            keyword_model=st.session_state["llm_keyword_model"],
-                            keyword_thinking_level=st.session_state["llm_keyword_thinking_level"],
-                            relevance_threshold=st.session_state["relevance_threshold"],
-                            high_threshold=st.session_state["high_priority_threshold"],
-                            use_calibration_examples=st.session_state["use_calibration_examples"],
-                            force_refresh_search=bool(run_mission and force_refresh),
-                            progress_callback=_show_progress,
-                        )
-                    if run_result.paused:
-                        st.session_state["search_paused"] = True
-                        st.rerun()
-                    st.session_state["search_paused"] = False
-                    for err in run_result.errors:
-                        st.error(err)
-                    for warn in run_result.warnings:
-                        st.warning(warn)
+        _apply_finished_search_job()
 
-                    st.session_state["keyword_cache"] = run_result.keyword_cache
-                    st.session_state["search_result_files"] = run_result.result_files
-                    st.session_state["search_diagnostics"] = run_result.search_diagnostics
-                    if run_result.assessments:
-                        st.session_state["assessments"] = run_result.assessments
-                        st.session_state["dashboard"] = run_result.dashboard
-                        st.rerun()
-                except QuotaExhaustedError as exc:
-                    st.error(str(exc))
-                except Exception as exc:
-                    st.session_state["search_paused"] = False
-                    st.error(f"Analysis failed: {exc}")
-                    logger.exception("Analysis failed")
+        if search_job_running():
+            _watch_running_search()
         else:
+            note = st.session_state.get("scoring_note") or ""
+            for err in st.session_state.get("search_errors") or []:
+                st.error(err)
+            for warn in st.session_state.get("search_warnings") or []:
+                if warn != note:
+                    st.warning(warn)
+            if note:
+                st.info(note)
             dashboard_state = st.session_state.get("dashboard")
-            with dashboard_container.container():
-                if dashboard_state:
-                    render_dashboard_metrics(
-                        dashboard_state,
-                        assessments=st.session_state.get("assessments"),
+            if (
+                st.session_state.get("search_paused")
+                and not dashboard_state
+                and st.button("Browse scored patents")
+                and start_search_job(**_mission_kwargs(score_cached_only=True))
+            ):
+                st.session_state["search_errors"] = []
+                st.session_state["search_warnings"] = []
+                st.rerun()
+            if dashboard_state:
+                render_dashboard_metrics(
+                    dashboard_state,
+                    assessments=st.session_state.get("assessments"),
+                )
+            else:
+                if st.session_state.get("search_paused"):
+                    st.caption(
+                        "Browse scored patents opens saved scores without calling Gemini. "
+                        "Continue scoring in the sidebar finishes the rest."
                     )
-                else:
-                    inc_terms, exc_terms = get_active_english_keywords(
-                        st.session_state.get("keyword_config", {})
-                    )
-                    inc_count = (
-                        sum(len(g) for g in inc_terms)
-                        if inc_terms and isinstance(inc_terms[0], list)
-                        else len(inc_terms)
-                    )
-                    show_placeholder_dashboard(
-                        keyword_set_name=st.session_state.get("keyword_set_name", ""),
-                        include_count=inc_count,
-                        exclude_count=len(exc_terms),
-                        languages=selected_language_names,
-                    )
+                inc_terms, exc_terms = get_active_english_keywords(
+                    st.session_state.get("keyword_config", {})
+                )
+                inc_count = (
+                    sum(len(g) for g in inc_terms)
+                    if inc_terms and isinstance(inc_terms[0], list)
+                    else len(inc_terms)
+                )
+                show_placeholder_dashboard(
+                    keyword_set_name=st.session_state.get("keyword_set_name", ""),
+                    include_count=inc_count,
+                    exclude_count=len(exc_terms),
+                    languages=selected_language_names,
+                )
 
     # --- RESULTS TAB ---
     with tab_results:
-        render_results_tab(st.session_state.get("assessments"), JURISDICTION_MAP)
+        if search_job_running():
+            visible = live_assessments() or st.session_state.get("assessments")
+        else:
+            visible = st.session_state.get("assessments")
+        if search_job_running() and not visible:
+            st.info("Scored patents show up here as they load.")
+        else:
+            render_results_tab(visible, JURISDICTION_MAP)
 
     # --- ANALYSIS TAB ---
     with tab_analysis:
-        render_deep_dive_tab(st.session_state.get("assessments"))
+        if search_job_running():
+            analysis_rows = live_assessments() or st.session_state.get("assessments")
+        else:
+            analysis_rows = st.session_state.get("assessments")
+        render_deep_dive_tab(analysis_rows)
 
     # --- REVIEWED PATENTS TAB ---
     with tab_reviews:
@@ -451,33 +604,33 @@ def main() -> None:
         st.caption(
             "Placeholders: `{positive_keywords}`, `{negative_keywords}`, and `{calibration_examples}`."
         )
+        st.markdown(
+            """
+**When a Run re-scores**
+
+The patent download is kept. Gemini is called again only when the saved score was made with different instructions. The instructions are the text in this box, the keywords filled into it, the model, the thinking level, and the calibration examples when that box is on.
+
+A manual review is stored for that patent and does not by itself change the model score on the dashboard. It is sent to the model only when **Inject reviewed patents** is on and the review is one of the examples: up to six scores of 60 or higher, and up to six scores of 30 or lower. A score from 31 to 59, or a review with calibration turned off, does not change later scoring.
+
+A re-score is worth it after you change the prompt, the model, or the thinking level. It is not worth it after one ordinary review. **Re-score current results** reuses a saved score when the instructions match. **Re-evaluate** sends patents to Gemini again even when a score is already saved. The range starts 10 points below the medium line and stops on that line. Scores inside it are sent again. Medium and high scores stay for manual review, and scores below the range are left as they are. The price on the button is the typical cost for the patents inside the range, and it follows the handles.
+
+For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typically **$35–$90** with calibration off and **$50–$110** with the review examples on. That uses Google’s Standard price of $1.50 per million input tokens and $7.50 per million output tokens, including thinking. The project’s daily request cap can stop the run before it finishes.
+"""
+        )
 
         result_files = st.session_state.get("search_result_files") or []
-        if result_files and st.button("Re-score current results with latest settings", type="primary"):
-            try:
-                cal = build_calibration_prompt_block() if st.session_state["use_calibration_examples"] else ""
-                analyst = AnalystAgent(
-                    keyword_config=st.session_state["keyword_config"],
-                    scoring_system_prompt=st.session_state["llm_scoring_system_prompt"],
-                    scoring_model=st.session_state["llm_scoring_model"],
-                    scoring_thinking_level=st.session_state["llm_scoring_thinking_level"],
-                    relevance_threshold=st.session_state["relevance_threshold"],
-                    high_threshold=st.session_state["high_priority_threshold"],
-                    calibration_examples=cal,
-                )
-                raw_results = load_slim_patents(result_files)
-                with st.spinner(f"Re-scoring {len(raw_results)} patents..."):
-                    assessments = analyst.analyze_batch(raw_results)
-                dashboard = ArtifactGenerator().create_dashboard_artifact(
-                    assessments=[a.to_dict() for a in assessments],
-                    jurisdictions=["ALL"],
-                )
-                st.session_state["assessments"] = assessments
-                st.session_state["dashboard"] = dashboard
-                st.success(f"Re-scored {len(assessments)} patents.")
-                st.rerun()
-            except QuotaExhaustedError as exc:
-                st.error(str(exc))
+        if result_files:
+            _render_reevaluate_panel()
+            if st.button("Re-score current results with latest settings", type="primary"):
+                try:
+                    _apply_score_run(
+                        load_slim_patents(result_files),
+                        ignore_cache=False,
+                        merge=False,
+                        verb="Re-scored",
+                    )
+                except QuotaExhaustedError as exc:
+                    st.error(str(exc))
 
         st.markdown("---")
         st.markdown("### Local cache storage")

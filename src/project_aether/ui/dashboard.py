@@ -69,6 +69,17 @@ def show_placeholder_dashboard(
     )
 
 
+def signal_card_labels() -> tuple[str, str, str]:
+    """High, medium, and low card titles from the current score lines."""
+    medium = round(float(st.session_state.get("relevance_threshold", 40)))
+    high = max(medium, round(float(st.session_state.get("high_priority_threshold", 70))))
+    if high - 1 >= medium:
+        medium_label = f"Medium signal ({medium}–{high - 1})"
+    else:
+        medium_label = f"Medium signal ({medium})"
+    return (f"High signal ({high}+)", medium_label, f"Low signal ({medium}-)")
+
+
 def render_dashboard_metrics(dashboard, assessments=None):
     """Render completed search metrics, signal distribution bar, and top findings."""
     total = int(dashboard.total_patents_searched or 0)
@@ -76,16 +87,17 @@ def render_dashboard_metrics(dashboard, assessments=None):
     medium = int(dashboard.medium_priority_count or 0)
     low = int(dashboard.low_priority_count or 0)
 
+    high_label, medium_label, low_label = signal_card_labels()
     col1, col2, col3, col4 = st.columns(4)
 
     with col1:
         render_metric_card("Total scanned", total, "Patents evaluated", "#0F172A")
     with col2:
-        render_metric_card("High signal", high, "Critical findings", "#DC2626")
+        render_metric_card(high_label, high, "Critical findings", "#DC2626")
     with col3:
-        render_metric_card("Medium signal", medium, "Potential interest", "#D97706")
+        render_metric_card(medium_label, medium, "Potential interest", "#D97706")
     with col4:
-        render_metric_card("Low signal", low, "Probable noise", "#2563EB")
+        render_metric_card(low_label, low, "Probable noise", "#2563EB")
 
     if total > 0:
         high_pct = (high / total) * 100
@@ -155,25 +167,25 @@ def render_dashboard_metrics(dashboard, assessments=None):
         )
 
 
-def render_dashboard_progress(dashboard_container, event) -> None:
-    """Render live progress updates into a Streamlit container."""
-    with dashboard_container.container():
-        if event.progress_percent <= 0:
-            show_placeholder_dashboard()
-            return
+def render_dashboard_progress(event) -> None:
+    """Render live progress directly so each refresh replaces the previous numbers."""
+    if event.progress_percent <= 0:
+        show_placeholder_dashboard()
+        return
 
-        dimmed = 0 < event.progress_percent < 100
-        st.markdown(f"### {html.escape(event.status_text)}")
+    dimmed = 0 < event.progress_percent < 100
+    high_label, medium_label, low_label = signal_card_labels()
+    st.markdown(f"### {html.escape(event.status_text)}")
 
-        if dimmed:
-            st.progress(event.progress_percent / 100.0, text=f"Progress: {event.progress_percent}%")
+    if dimmed:
+        st.progress(event.progress_percent / 100.0, text=f"Progress: {event.progress_percent}%")
 
-        col1, col2, col3, col4 = st.columns(4)
-        with col1:
-            render_metric_card("Total scanned", str(event.total_scanned), "Patents evaluated", "#0F172A", dimmed=dimmed)
-        with col2:
-            render_metric_card("High signal", str(event.high_count), "Critical findings", "#DC2626", dimmed=dimmed)
-        with col3:
-            render_metric_card("Medium signal", str(event.medium_count), "Potential interest", "#D97706", dimmed=dimmed)
-        with col4:
-            render_metric_card("Low signal", str(event.low_count), "Probable noise", "#2563EB", dimmed=dimmed)
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        render_metric_card("Total scanned", str(event.total_scanned), "Patents evaluated", "#0F172A", dimmed=dimmed)
+    with col2:
+        render_metric_card(high_label, str(event.high_count), "Critical findings", "#DC2626", dimmed=dimmed)
+    with col3:
+        render_metric_card(medium_label, str(event.medium_count), "Potential interest", "#D97706", dimmed=dimmed)
+    with col4:
+        render_metric_card(low_label, str(event.low_count), "Probable noise", "#2563EB", dimmed=dimmed)

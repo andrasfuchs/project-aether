@@ -1,7 +1,14 @@
+import threading
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from project_aether.agents.analyst import AnalystAgent
+from project_aether.agents.analyst import (
+    AnalystAgent,
+    _scoring_text,
+    merge_reevaluated_assessments,
+    patents_for_reevaluation,
+)
 from project_aether.services.search import execute_patent_search
 from project_aether.tools.inpadoc import StatusAnalysis, StatusSeverity
 
@@ -127,3 +134,110 @@ def test_search_deduplicates_across_languages(tmp_path, monkeypatch):
     assert len(res.raw_results) == 1
     assert len(res.assessments) == 1
     assert res.search_diagnostics[1]["duplicates_skipped"] == 1
+
+
+def test_reevaluate_keeps_scores_inside_the_range():
+    records = [
+        {"record_id": "L"},
+        {"record_id": "M"},
+        {"record_id": "H"},
+        {"record_id": "EDGE"},
+        {"record_id": "BELOW"},
+    ]
+    existing = [
+        SimpleNamespace(record_id="L", relevance_score=5),
+        SimpleNamespace(record_id="M", relevance_score=35),
+        SimpleNamespace(record_id="H", relevance_score=80),
+        SimpleNamespace(record_id="EDGE", relevance_score=40),
+        SimpleNamespace(record_id="BELOW", relevance_score=29.9),
+    ]
+    chosen = patents_for_reevaluation(records, existing, score_min=30, score_max=40)
+    assert [row["record_id"] for row in chosen] == ["M", "EDGE"]
+
+    kept = [
+        SimpleNamespace(record_id="L", intelligence_value="LOW"),
+        SimpleNamespace(record_id="M", intelligence_value="MEDIUM"),
+        SimpleNamespace(record_id="H", intelligence_value="HIGH"),
+    ]
+    updated = [SimpleNamespace(record_id="M", intelligence_value="HIGH")]
+    merged = merge_reevaluated_assessments(kept, updated)
+    assert [item.record_id for item in merged] == ["L", "M", "H"]
+    assert merged[1].intelligence_value == "HIGH"
+    assert merged[0].intelligence_value == "LOW"
+
+
+def _patent(record_id: str, title: str, abstract: str) -> dict:
+    return {
+        "record_id": record_id,
+        "lens_id": record_id,
+        "jurisdiction": "US",
+        "doc_number": record_id,
+        "biblio": {"invention_title": [{"text": title, "lang": "en"}]},
+        "abstract": [{"text": abstract, "lang": "en"}],
+        "legal_status": {"patent_status": "ACTIVE", "events": []},
+    }
+
+
+def test_cache_only_batch_skips_patents_without_a_saved_score(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    from project_aether.core.config import reload_config
+    from project_aether.core.scoring_cache import set_cached_score
+
+    reload_config()
+    analyst = AnalystAgent(
+        keyword_config={"English": {"positive": [["hydrogen"]], "negative": []}},
+    )
+    analyst.scoring_cache = {"version": 3, "entries": {}}
+    kept = _patent("KEEP", "Hydrogen spark", "Plasma discharge")
+    record_id, title, abstract = _scoring_text(kept)
+    set_cached_score(
+        analyst.scoring_cache,
+        record_id,
+        title,
+        abstract,
+        analyst._resolved_system_prompt,
+        analyst.scoring_model,
+        77.0,
+        ["plasma"],
+        ["spark"],
+        thinking_level=analyst.scoring_thinking_level,
+        persist=False,
+    )
+    with patch("project_aether.agents.analyst.generate_content", side_effect=AssertionError("gemini")):
+        result = analyst.analyze_batch(
+            [kept, _patent("DROP", "Other invention", "Unrelated text")],
+            cache_only=True,
+        )
+    assert result.stopped is False
+    assert [item.record_id for item in result.assessments] == ["KEEP"]
+    assert result.assessments[0].relevance_score == 77.0
+
+
+def test_stop_returns_finished_patents_and_leaves_the_rest(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    from project_aether.core.config import reload_config
+
+    reload_config()
+    analyst = AnalystAgent(
+        keyword_config={"English": {"positive": [["hydrogen"]], "negative": []}},
+    )
+    analyst.scoring_cache = {"version": 3, "entries": {}}
+    stop = threading.Event()
+    started = {"n": 0}
+    lock = threading.Lock()
+    original = analyst.analyze_patent
+
+    def wrapped(record, *args, **kwargs):
+        with lock:
+            started["n"] += 1
+            if started["n"] >= 3:
+                stop.set()
+        time.sleep(0.3)
+        return original(record, *args, **kwargs)
+
+    analyst.analyze_patent = wrapped
+    records = [_patent(f"STOP-{i}", "Hydrogen spark", "Plasma discharge") for i in range(30)]
+    with patch("project_aether.agents.analyst.generate_content", side_effect=AssertionError("gemini")):
+        result = analyst.analyze_batch(records, stop_event=stop)
+    assert result.stopped
+    assert 1 <= len(result.assessments) < len(records)

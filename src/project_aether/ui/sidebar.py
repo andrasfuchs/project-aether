@@ -251,7 +251,10 @@ def render_sidebar(language_map, jurisdiction_map=None):
                 key="sidebar_force_refresh",
             )
 
-        run_mission = st.button("Run search", type="primary", width="stretch")
+        run_label = "Continue scoring" if st.session_state.get("search_paused") else "Run search"
+        run_mission = st.button(run_label, type="primary", width="stretch")
+        if st.session_state.get("search_paused"):
+            st.caption("Skips patents that already have a saved score.")
         st.caption("Sources: [EPO OPS](https://developers.epo.org/) · [Lens.org](https://www.lens.org/)")
 
     return (
