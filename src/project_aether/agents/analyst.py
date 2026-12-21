@@ -1003,6 +1003,29 @@ class AnalystAgent:
                 latest = None
             if checked % 250 == 0:
                 time.sleep(0)
+        if total > 0 and (high_n + med_n + low_n) == 0:
+            from collections import Counter
+
+            entry_sig = Counter(
+                (
+                    str(e.get("model") or ""),
+                    str(e.get("thinking_level") or ""),
+                    prompt_hash(str(e.get("system_message") or "")),
+                )
+                for e in self.scoring_cache.get("entries", {}).values()
+                if isinstance(e, dict)
+            ).most_common(3)
+            logger.warning(
+                "Scoring cache matched 0/%d patents! "
+                "cache_entries=%d, lookup=(%r, %r, %r), calibration_chars=%d, top_cache_sigs=%s",
+                total,
+                len(self.scoring_cache.get("entries", {})),
+                self.scoring_model,
+                self.scoring_thinking_level,
+                self._prompt_hash,
+                len(self.calibration_examples),
+                entry_sig,
+            )
         return collected, False, {"high": high_n, "medium": med_n, "low": low_n}
 
     def _score_records(
