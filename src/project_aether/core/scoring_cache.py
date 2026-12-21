@@ -11,6 +11,8 @@ import hashlib
 import json
 import logging
 import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -41,6 +43,7 @@ def _empty_scoring_cache() -> dict[str, Any]:
     return {
         "version": CACHE_VERSION,
         "entries": {},
+        "entries_by_text": {},
         "updated_at": _utc_now(),
     }
 
@@ -48,6 +51,41 @@ def _empty_scoring_cache() -> dict[str, Any]:
 def prompt_hash(system_message: str) -> str:
     """Hash the resolved scoring prompt once per batch."""
     return hashlib.sha256((system_message or "").encode("utf-8")).hexdigest()[:16]
+
+
+def make_score_text_key(
+    title: str,
+    abstract: str,
+    system_message: str,
+    model: str,
+    thinking_level: str = "low",
+    *,
+    cached_prompt_hash: str | None = None,
+) -> str | None:
+    """Build a record-independent key for reusing scores across duplicate patents.
+
+    Returns None when either title or abstract is empty so short/missing records
+    cannot collide unintentionally.
+    """
+    if not (title or "").strip() or not (abstract or "").strip():
+        return None
+    digest = cached_prompt_hash or prompt_hash(system_message)
+    text_hash = hashlib.sha256(f"{title}\n{abstract}".encode()).hexdigest()[:16]
+    payload = f"TEXT|{model}|{thinking_level}|{digest}|{text_hash}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _index_text_entry(cache: dict[str, Any], entry: dict[str, Any], *, cached_prompt_hash: str | None = None) -> None:
+    text_key = make_score_text_key(
+        str(entry.get("title") or ""),
+        str(entry.get("abstract") or ""),
+        str(entry.get("system_message") or ""),
+        str(entry.get("model") or ""),
+        str(entry.get("thinking_level") or "low"),
+        cached_prompt_hash=cached_prompt_hash,
+    )
+    if text_key:
+        cache.setdefault("entries_by_text", {})[text_key] = entry
 
 
 def make_score_cache_key(
@@ -104,8 +142,12 @@ def _migrate_legacy_json(legacy_path: Path, jsonl_path: Path) -> None:
         logger.warning("Failed to migrate legacy scoring cache: %s", exc)
 
 
-def load_scoring_cache(path: Path | None = None) -> dict[str, Any]:
-    """Load scoring cache from JSONL into memory."""
+def load_scoring_cache(
+    path: Path | None = None,
+    *,
+    on_progress: Callable[[int], None] | None = None,
+) -> dict[str, Any]:
+    """Load scoring cache from JSONL into memory, using orjson when available."""
     cache_path = path or get_scoring_cache_path()
     if path is None:
         _migrate_legacy_json(_legacy_scoring_cache_path(cache_path), cache_path)
@@ -114,16 +156,26 @@ def load_scoring_cache(path: Path | None = None) -> dict[str, Any]:
     if not cache_path.exists():
         return cache
 
-    entries = cache["entries"]
     try:
-        with cache_path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
+        import orjson
+
+        loads_fn = orjson.loads
+        decode_errors: tuple[type[BaseException], ...] = (ValueError, TypeError)
+    except ImportError:
+        loads_fn = json.loads
+        decode_errors = (json.JSONDecodeError, ValueError, TypeError)
+
+    entries = cache["entries"]
+    loaded_count = 0
+    try:
+        with cache_path.open("rb") as handle:
+            for raw_line in handle:
+                raw_line = raw_line.strip()
+                if not raw_line:
                     continue
                 try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
+                    entry = loads_fn(raw_line)
+                except decode_errors:
                     continue
                 if not isinstance(entry, dict):
                     continue
@@ -139,6 +191,14 @@ def load_scoring_cache(path: Path | None = None) -> dict[str, Any]:
                     )
                     entry["cache_key"] = key
                 entries[key] = entry
+                _index_text_entry(cache, entry)
+                loaded_count += 1
+                if on_progress is not None and loaded_count % 1000 == 0:
+                    on_progress(loaded_count)
+                if loaded_count % 500 == 0:
+                    time.sleep(0)
+        if on_progress is not None:
+            on_progress(loaded_count)
     except Exception as exc:
         logger.warning("Failed to load scoring cache %s: %s", cache_path, exc)
     return cache
@@ -180,7 +240,21 @@ def get_cached_score(
         cached_prompt_hash=cached_prompt_hash,
     )
     entry = cache.get("entries", {}).get(key)
-    return entry if isinstance(entry, dict) else None
+    if isinstance(entry, dict):
+        return entry
+    text_key = make_score_text_key(
+        title,
+        abstract,
+        system_message,
+        model,
+        thinking_level,
+        cached_prompt_hash=cached_prompt_hash,
+    )
+    if text_key:
+        fallback = cache.get("entries_by_text", {}).get(text_key)
+        if isinstance(fallback, dict):
+            return fallback
+    return None
 
 
 def set_cached_score(
@@ -221,6 +295,7 @@ def set_cached_score(
         "scored_at": _utc_now(),
     }
     cache.setdefault("entries", {})[key] = entry
+    _index_text_entry(cache, entry)
     cache["updated_at"] = _utc_now()
 
     if persist:

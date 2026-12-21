@@ -20,13 +20,41 @@ DEFAULT_LLM_MODEL = "gemini-4-hydrogen"
 
 SUPPORTED_MODELS = (
     "gemini-4-hydrogen",
+    "gemini-helium",
     "gemini-4-neon",
     "gemini-4-argon",
     "gemini-4-carbon",
     "gemini-flash-latest",
 )
 
-THINKING_LEVELS = ("low", "medium", "high", "xhigh")
+THINKING_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
+
+# Standard API list rates: USD per 1M (input_tokens, output_tokens including thinking).
+MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-helium": (1.50, 7.50),
+}
+
+
+def extract_usage_tokens(response: Any) -> tuple[int, int]:
+    """Return `(input_tokens, output_tokens)` including thinking tokens from a Gemini response."""
+    meta = getattr(response, "usage_metadata", None)
+    if meta is None:
+        return 0, 0
+    input_tokens = int(getattr(meta, "prompt_token_count", 0) or 0)
+    output_tokens = int(getattr(meta, "candidates_token_count", 0) or 0) + int(
+        getattr(meta, "thoughts_token_count", 0) or 0
+    )
+    return input_tokens, output_tokens
+
+
+def estimate_cost_usd(model: str, input_tokens: int, output_tokens: int) -> float | None:
+    """Estimate USD cost for a model call from token counts, or None if pricing is unknown."""
+    rates = MODEL_PRICING_PER_1M.get(model)
+    if rates is None:
+        return None
+    in_rate, out_rate = rates
+    return (max(0, input_tokens) * in_rate + max(0, output_tokens) * out_rate) / 1_000_000.0
 
 _CLIENT_LOCK = threading.Lock()
 _CLIENTS: dict[str, genai.Client] = {}
@@ -54,23 +82,24 @@ def normalize_thinking_level(level: str | None, default: str = "low") -> str:
     value = (level or default).strip().lower()
     if value in THINKING_LEVELS:
         return value
-    if value == "minimal":
-        return "low"
     return default
 
 
 def build_thinking_config(thinking_level: str | None) -> types.ThinkingConfig:
-    """Build a `types.ThinkingConfig` for `low`, `medium`, `high`, or `xhigh`."""
+    """Build a `types.ThinkingConfig` for `minimal`, `low`, `medium`, `high`, or `xhigh`."""
     level = normalize_thinking_level(thinking_level)
     mapping = {
+        "minimal": getattr(types.ThinkingLevel, "MINIMAL", None),
         "low": types.ThinkingLevel.LOW,
         "medium": types.ThinkingLevel.MEDIUM,
         "high": types.ThinkingLevel.HIGH,
+        "xhigh": getattr(types.ThinkingLevel, "XHIGH", None),
     }
-    if level in mapping:
-        return types.ThinkingConfig(thinking_level=mapping[level])
+    enum_value = mapping.get(level)
+    if enum_value is not None:
+        return types.ThinkingConfig(thinking_level=enum_value)
 
-    # `xhigh` is supported by Gemini 4 Hydrogen/Neon even if older SDK enums warn.
+    # Older SDK enums may omit newer levels such as `minimal` or `xhigh`.
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=".*is not a valid ThinkingLevel.*")
         return types.ThinkingConfig(thinking_level=level)  # type: ignore[arg-type]

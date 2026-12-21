@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from project_aether.agents.analyst import (
     AnalystAgent,
     _scoring_text,
+    _scoring_text_with_langs,
     merge_reevaluated_assessments,
     patents_for_reevaluation,
 )
@@ -241,3 +242,72 @@ def test_stop_returns_finished_patents_and_leaves_the_rest(monkeypatch):
         result = analyst.analyze_batch(records, stop_event=stop)
     assert result.stopped
     assert 1 <= len(result.assessments) < len(records)
+
+
+def test_scoring_text_prefers_english_for_both_title_and_abstract():
+    record = {
+        "record_id": "DE-1",
+        "biblio": {
+            "invention_title": [
+                {"text": "Ionenquelle", "lang": "de"},
+                {"text": "Ion source", "lang": "en"},
+            ]
+        },
+        "abstract": [
+            {"text": "Deutsche Beschreibung", "lang": "de"},
+            {"text": "English abstract", "lang": "en"},
+        ],
+    }
+    rid, title, title_lang, abstract, abstract_lang = _scoring_text_with_langs(record)
+    assert (rid, title, title_lang, abstract, abstract_lang) == (
+        "DE-1",
+        "Ion source",
+        "en",
+        "English abstract",
+        "en",
+    )
+    assert _scoring_text(record) == ("DE-1", "Ion source", "English abstract")
+
+
+def test_missing_english_title_and_abstract_are_translated_and_cached(monkeypatch, tmp_path):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "aether.db"))
+    from project_aether.core.config import reload_config
+
+    reload_config()
+    analyst = AnalystAgent(
+        keyword_config={"English": {"positive": [["hydrogen"]], "negative": []}},
+    )
+    record = {
+        "record_id": "ZH-1",
+        "search_language": "Chinese",
+        "jurisdiction": "CN",
+        "biblio": {"invention_title": [{"text": "氢放电装置", "lang": "zh"}]},
+        "abstract": [{"text": "一种氢气电火花装置", "lang": "zh"}],
+    }
+    translated_calls = []
+
+    def fake_translate(text, source_lang, target_lang, *_args, **_kwargs):
+        translated_calls.append((text, source_lang, target_lang))
+        if "氢放电装置" in text:
+            return "Hydrogen discharge apparatus"
+        return "A hydrogen spark apparatus"
+
+    fake_score_resp = SimpleNamespace(
+        text='{"score": 82, "title_en": "", "domain_category": "Anomalous Plasma/LENR", '
+        '"tags": ["hydrogen"], "features": ["spark"], "rationale": "Relevant."}'
+    )
+    with (
+        patch("project_aether.agents.analyst.translate_text", side_effect=fake_translate),
+        patch("project_aether.agents.analyst.generate_content", return_value=fake_score_resp),
+    ):
+        assessment = analyst.analyze_patent(record)
+        assert assessment is not None
+        assert assessment.title_en == "Hydrogen discharge apparatus"
+        assert assessment.is_anomalous is True
+        assert len(translated_calls) == 2
+        # Original text stays in the scoring cache key so reruns hit without re-translating.
+        assert analyst._has_cached_score("ZH-1", "氢放电装置", "一种氢气电火花装置")
+        cached_again = analyst.analyze_patent(record)
+        assert cached_again is not None
+        assert len(translated_calls) == 2

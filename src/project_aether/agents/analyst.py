@@ -21,7 +21,12 @@ from pydantic import BaseModel, Field
 
 from project_aether.core.config import get_config
 from project_aether.core.keyword_helpers import get_active_english_keywords
-from project_aether.core.llm import QuotaExhaustedError, generate_content
+from project_aether.core.llm import (
+    QuotaExhaustedError,
+    estimate_cost_usd,
+    extract_usage_tokens,
+    generate_content,
+)
 from project_aether.core.llm_scoring import (
     DEFAULT_SCORING_MODEL,
     DEFAULT_SCORING_SYSTEM_PROMPT,
@@ -35,6 +40,12 @@ from project_aether.core.scoring_cache import (
     prompt_hash,
     set_cached_score,
 )
+from project_aether.core.translation_service import (
+    get_cached_translation,
+    load_translation_cache,
+    set_cached_translation,
+    translate_text,
+)
 from project_aether.tools.inpadoc import (
     StatusAnalysis,
     StatusSeverity,
@@ -45,13 +56,14 @@ logger = logging.getLogger("AnalystAgent")
 
 _executor = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_SCORING)
 _scoring_cache_lock = threading.Lock()
+_translation_cache_lock = threading.Lock()
 _ui_yield = itertools.count()
 
 
 def _yield_to_ui() -> None:
     """Let the page paint while a large cached batch is rebuilt."""
-    if next(_ui_yield) % 15 == 0:
-        time.sleep(0.03)
+    if next(_ui_yield) % 250 == 0:
+        time.sleep(0)
 
 
 class PatentScoringResponse(BaseModel):
@@ -94,8 +106,39 @@ def _extract_party_names(parties_data: Any) -> list[str]:
     return names
 
 
-def _scoring_text(patent_record: dict[str, Any]) -> tuple[str, str, str]:
-    """Record id, title, and abstract used for the scoring cache key."""
+def _pick_preferred_text_with_lang(data: Any, fallback: str = "") -> tuple[str, str | None]:
+    """Return `(text, lang)` preferring `lang == 'en'` when a list of variants is provided."""
+    if isinstance(data, list) and data:
+        first_valid: tuple[str, str | None] | None = None
+        for item in data:
+            if isinstance(item, dict):
+                text = str(item.get("text") or "").strip()
+                lang = str(item.get("lang") or "").strip().lower() or None
+            else:
+                text = str(item).strip()
+                lang = None
+            if not text:
+                continue
+            if lang == "en":
+                return text, "en"
+            if first_valid is None:
+                first_valid = (text, lang)
+        if first_valid is not None:
+            return first_valid
+        return fallback, None
+    if isinstance(data, dict):
+        text = str(data.get("text") or "").strip()
+        lang = str(data.get("lang") or "").strip().lower() or None
+        return (text or fallback), lang
+    if isinstance(data, str):
+        return (data or fallback), None
+    return fallback, None
+
+
+def _scoring_text_with_langs(
+    patent_record: dict[str, Any],
+) -> tuple[str, str, str | None, str, str | None]:
+    """Record id, title/lang, and abstract/lang preferring English when Lens provides it."""
     record_id = str(
         patent_record.get("record_id")
         or patent_record.get("lens_id")
@@ -103,26 +146,22 @@ def _scoring_text(patent_record: dict[str, Any]) -> tuple[str, str, str]:
         or "UNKNOWN"
     )
     title_data = _safe_get_nested(patent_record, "biblio.invention_title")
-    if isinstance(title_data, list) and title_data:
-        first = title_data[0]
-        title = first.get("text", "Untitled") if isinstance(first, dict) else str(first)
-    elif isinstance(title_data, dict):
-        title = title_data.get("text", "Untitled")
-    elif isinstance(title_data, str):
-        title = title_data
-    else:
-        title = "Untitled"
+    title, title_lang = _pick_preferred_text_with_lang(title_data, fallback="Untitled")
 
-    abstract_data = patent_record.get("abstract_en") or patent_record.get("abstract", "")
-    if isinstance(abstract_data, list) and abstract_data:
-        en_item = next(
-            (item for item in abstract_data if isinstance(item, dict) and item.get("lang") == "en"),
-            None,
-        )
-        chosen = en_item or abstract_data[0]
-        abstract = chosen.get("text", "") if isinstance(chosen, dict) else str(chosen)
+    abstract_en = patent_record.get("abstract_en")
+    if abstract_en:
+        abstract = str(abstract_en)
+        abstract_lang: str | None = "en"
     else:
-        abstract = str(abstract_data) if abstract_data else ""
+        abstract, abstract_lang = _pick_preferred_text_with_lang(
+            patent_record.get("abstract", ""), fallback=""
+        )
+    return record_id, title, title_lang, abstract, abstract_lang
+
+
+def _scoring_text(patent_record: dict[str, Any]) -> tuple[str, str, str]:
+    """Record id, title, and abstract used for the scoring cache key."""
+    record_id, title, _title_lang, abstract, _abstract_lang = _scoring_text_with_langs(patent_record)
     return record_id, title, abstract
 
 
@@ -133,6 +172,8 @@ class BatchScoreResult:
     assessments: list[PatentAssessment]
     stopped: bool = False
     quota_message: str | None = None
+    unscored_count: int = 0
+    counts: dict[str, int] | None = None
 
 
 @dataclass
@@ -216,9 +257,12 @@ class AnalystAgent:
         relevance_threshold: float = 40.0,
         high_threshold: float = 70.0,
         calibration_examples: str = "",
+        enable_gemini: bool = True,
+        cache_progress_callback: Callable[[int], None] | None = None,
     ):
         self.logger = logger
         self.config = get_config()
+        self.enable_gemini = enable_gemini
         self.scoring_system_prompt = scoring_system_prompt or DEFAULT_SCORING_SYSTEM_PROMPT
         self.scoring_model = scoring_model or self.config.llm_scoring_model or DEFAULT_SCORING_MODEL
         self.scoring_thinking_level = (
@@ -229,7 +273,15 @@ class AnalystAgent:
         self.relevance_threshold = float(relevance_threshold)
         self.high_threshold = max(float(high_threshold), self.relevance_threshold)
         self.calibration_examples = calibration_examples or ""
-        self.scoring_cache = load_scoring_cache()
+        self.scoring_cache = load_scoring_cache(on_progress=cache_progress_callback)
+        self.translation_cache = load_translation_cache()
+        self._batch_usage: dict[str, int] = {
+            "cache_hits": 0,
+            "api_calls": 0,
+            "unscored": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+        }
 
         active_keyword_config = keyword_config or {"English": {"positive": [], "negative": []}}
         self.positive_groups, self.false_positive_keywords = get_active_english_keywords(
@@ -264,7 +316,10 @@ class AnalystAgent:
         cache_only: bool = False,
     ) -> PatentAssessment | None:
         _ = progress_callback
-        record_id, title, abstract = _scoring_text(patent_record)
+        record_id, title, title_lang, abstract, abstract_lang = _scoring_text_with_langs(
+            patent_record
+        )
+        search_language = str(patent_record.get("search_language") or "") or None
         if cache_only and not self._has_cached_score(record_id, title, abstract):
             _yield_to_ui()
             return None
@@ -309,7 +364,13 @@ class AnalystAgent:
             classifications=all_classifications,
             status_summary=status_analysis.interpretation,
             ignore_cache=ignore_cache,
+            title_lang=title_lang,
+            abstract_lang=abstract_lang,
+            search_language=search_language,
         )
+        if llm_result.get("skipped") and not self.enable_gemini:
+            _yield_to_ui()
+            return None
         relevance_score = llm_result["score"]
         title_en = llm_result.get("title_en") or patent_record.get("title_en") or None
         if title_en and title_en.strip().lower() == title.strip().lower():
@@ -319,7 +380,8 @@ class AnalystAgent:
         llm_tags = llm_result["tags"]
         llm_features = llm_result["features"]
 
-        searchable_text = f"{title_en or title} {abstract} {claims}".lower()
+        abstract_for_keywords = llm_result.get("translated_abstract") or abstract
+        searchable_text = f"{title_en or title} {abstract_for_keywords} {claims}".lower()
         is_anomalous = self._is_anomalous_content(searchable_text)
 
         intelligence_value = self._determine_intelligence_value(
@@ -393,6 +455,65 @@ class AnalystAgent:
             )
         return cached is not None
 
+    def _ensure_english_field(
+        self,
+        *,
+        record_id: str,
+        suffix: str,
+        text: str,
+        detected_lang: str | None,
+        search_language: str | None,
+    ) -> str:
+        """Translate a non-English-only title/abstract to English and cache it for reuse."""
+        if not text or not text.strip():
+            return text
+        if not detected_lang or detected_lang == "en":
+            return text
+        source_language = (
+            search_language
+            if search_language and search_language != "English"
+            else detected_lang
+        )
+        cache_id = f"{record_id}_{suffix}"
+        with _translation_cache_lock:
+            cached = get_cached_translation(
+                self.translation_cache, cache_id, source_language, "English"
+            )
+        if cached:
+            return cached
+        if not self.enable_gemini or not self.config.google_api_key:
+            return text
+        try:
+            translated = translate_text(
+                text,
+                source_language,
+                "English",
+                self.config.google_api_key,
+                model=self.config.llm_translation_model,
+                thinking_level=self.config.llm_translation_thinking_level,
+            )
+        except QuotaExhaustedError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Pre-scoring translation failed for %s (%s): %s", cache_id, source_language, exc
+            )
+            return text
+        if not translated:
+            return text
+        with _translation_cache_lock:
+            set_cached_translation(
+                self.translation_cache,
+                cache_id,
+                source_language,
+                "English",
+                translated,
+                model=self.config.llm_translation_model,
+                original_text=text,
+                persist=True,
+            )
+        return translated
+
     def _score_with_llm(
         self,
         *,
@@ -403,6 +524,9 @@ class AnalystAgent:
         classifications: list[str],
         status_summary: str,
         ignore_cache: bool = False,
+        title_lang: str | None = None,
+        abstract_lang: str | None = None,
+        search_language: str | None = None,
     ) -> dict[str, Any]:
         cached = None
         if not ignore_cache:
@@ -418,6 +542,8 @@ class AnalystAgent:
                     cached_prompt_hash=self._prompt_hash,
                 )
         if cached:
+            with _scoring_cache_lock:
+                self._batch_usage["cache_hits"] += 1
             cached_score = float(cached.get("score", 0.0))
             logger.debug(
                 "Using cached score for %s (%s): %.2f",
@@ -434,24 +560,47 @@ class AnalystAgent:
                 "rationale": cached.get("rationale") or "",
             }
 
-        if not self.config.google_api_key:
-            logger.warning("LLM scoring skipped: GEMINI_API_KEY not configured")
+        if not self.enable_gemini or not self.config.google_api_key:
+            with _scoring_cache_lock:
+                self._batch_usage["unscored"] += 1
+            reason = (
+                "Google Gemini disabled"
+                if not self.enable_gemini
+                else "no GEMINI_API_KEY"
+            )
+            logger.debug("LLM scoring skipped: %s", reason)
             return {
                 "score": 0.0,
                 "title_en": "",
                 "domain_category": "",
                 "tags": [],
                 "features": [],
-                "rationale": "LLM scoring skipped (no GEMINI_API_KEY).",
+                "rationale": f"LLM scoring skipped ({reason}).",
+                "skipped": True,
             }
+
+        prompt_title = self._ensure_english_field(
+            record_id=record_id,
+            suffix="title",
+            text=title,
+            detected_lang=title_lang,
+            search_language=search_language,
+        )
+        prompt_abstract = self._ensure_english_field(
+            record_id=record_id,
+            suffix="abstract",
+            text=abstract,
+            detected_lang=abstract_lang,
+            search_language=search_language,
+        )
 
         ipc_text = ", ".join(classifications[:10]) if classifications else "None"
         user_prompt = (
             f"Jurisdiction: {jurisdiction}\n"
             f"IPC/CPC: {ipc_text}\n"
             f"Legal Status: {status_summary}\n\n"
-            f"Title:\n{title}\n\n"
-            f"Abstract:\n{abstract}"
+            f"Title:\n{prompt_title}\n\n"
+            f"Abstract:\n{prompt_abstract}"
         )
 
         response = generate_content(
@@ -466,8 +615,15 @@ class AnalystAgent:
         )
 
         parsed = self._parse_llm_json(response.text or "{}")
+        in_tok, out_tok = extract_usage_tokens(response)
+        with _scoring_cache_lock:
+            self._batch_usage["api_calls"] += 1
+            self._batch_usage["input_tokens"] += in_tok
+            self._batch_usage["output_tokens"] += out_tok
         score = max(0.0, min(100.0, float(parsed.get("score", 0.0))))
         title_en = str(parsed.get("title_en") or "").strip()
+        if not title_en and prompt_title != title:
+            title_en = prompt_title
         domain_category = str(parsed.get("domain_category") or "").strip()
         rationale = str(parsed.get("rationale") or "").strip()
 
@@ -508,6 +664,7 @@ class AnalystAgent:
             "tags": tags,
             "features": features,
             "rationale": rationale,
+            "translated_abstract": prompt_abstract if prompt_abstract != abstract else "",
         }
 
     def _parse_llm_json(self, text: str) -> dict[str, Any]:
@@ -614,16 +771,28 @@ class AnalystAgent:
         ignore_cache: bool = False,
         cache_only: bool = False,
         stop_event: threading.Event | None = None,
+        discard_low: bool = False,
+        keep_low_ids: set[str] | None = None,
     ) -> BatchScoreResult:
+        with _scoring_cache_lock:
+            self._batch_usage = {
+                "cache_hits": 0,
+                "api_calls": 0,
+                "unscored": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+            }
         total = len(patent_records)
         if cache_only:
-            collected, stopped = self._load_cached_assessments(
+            collected, stopped, fast_counts = self._load_cached_assessments(
                 patent_records,
                 progress_callback=progress_callback,
                 stop_event=stop_event,
+                discard_low=discard_low,
+                keep_low_ids=keep_low_ids,
             )
             ordered = self._assessments_in_record_order(patent_records, collected)
-            return BatchScoreResult(assessments=ordered, stopped=stopped)
+            return BatchScoreResult(assessments=ordered, stopped=stopped, counts=fast_counts)
         records = patent_records
         collected, stopped, quota_message = self._score_records(
             records,
@@ -660,19 +829,24 @@ class AnalystAgent:
         high_n = sum(1 for item in ordered if item.intelligence_value == "HIGH")
         med_n = sum(1 for item in ordered if item.intelligence_value == "MEDIUM")
         low_n = len(ordered) - high_n - med_n
+        with _scoring_cache_lock:
+            unscored_n = self._batch_usage["unscored"]
+        state = "stopped" if stopped or quota_message else ("incomplete" if unscored_n else "complete")
         logger.info(
-            "Batch scoring %s: %d/%d patents (HIGH=%d, MEDIUM=%d, LOW=%d)",
-            "stopped" if stopped or quota_message else "complete",
+            "Batch scoring %s: %d/%d patents (HIGH=%d, MEDIUM=%d, LOW=%d, %s)",
+            state,
             len(ordered),
             total,
             high_n,
             med_n,
             low_n,
+            self._format_usage_summary(),
         )
         return BatchScoreResult(
             assessments=ordered,
             stopped=stopped,
             quota_message=quota_message,
+            unscored_count=unscored_n,
         )
 
     def _assessments_in_record_order(
@@ -691,45 +865,145 @@ class AnalystAgent:
                 seen.add(record_id)
         return ordered
 
+    def _format_usage_summary(self) -> str:
+        with _scoring_cache_lock:
+            cache_hits = self._batch_usage["cache_hits"]
+            api_calls = self._batch_usage["api_calls"]
+            unscored = self._batch_usage["unscored"]
+            in_tok = self._batch_usage["input_tokens"]
+            out_tok = self._batch_usage["output_tokens"]
+        total_tok = in_tok + out_tok
+        cost = estimate_cost_usd(self.scoring_model, in_tok, out_tok)
+        cost_text = f"${cost:.2f}" if cost is not None else "cost n/a"
+        parts = [f"{cache_hits} cached", f"{api_calls} API"]
+        if unscored:
+            parts.append(f"{unscored} unscored")
+        parts.extend([f"{total_tok:,} tokens", cost_text])
+        return ", ".join(parts)
+
+    def _format_scoring_progress(
+        self,
+        *,
+        language: str,
+        high_n: int,
+        med_n: int,
+        low_n: int,
+        remaining: int,
+        processed_in_batch: int,
+        elapsed: float,
+    ) -> str:
+        lang_prefix = f"{language} " if language else ""
+        if processed_in_batch > 0 and elapsed > 0:
+            rate = processed_in_batch / elapsed
+            eta_minutes = (remaining / rate) / 60.0
+            eta_text = f"{eta_minutes:.1f} minutes"
+        else:
+            eta_text = "calculating..."
+        return (
+            f"Analyzing {lang_prefix}patents using {self.scoring_model} "
+            f"({self.scoring_thinking_level})... Found {high_n} high signal "
+            f"({self.high_threshold:.0f}+), {med_n} medium signal "
+            f"({self.relevance_threshold:.0f}-{self.high_threshold:.0f}) and "
+            f"{low_n} low signal ({self.relevance_threshold:.0f}-) patents so far "
+            f"({self._format_usage_summary()}). "
+            f"{remaining} remaining, ETA: {eta_text}."
+        )
+
     def _load_cached_assessments(
         self,
         patent_records: list[dict[str, Any]],
         *,
         progress_callback: Callable[[int, int, str, PatentAssessment | None], None] | None,
         stop_event: threading.Event | None,
-    ) -> tuple[list[PatentAssessment], bool]:
+        discard_low: bool = False,
+        keep_low_ids: set[str] | None = None,
+    ) -> tuple[list[PatentAssessment], bool, dict[str, int]]:
         """Read saved scores on this thread so the page can show each one as it loads."""
         total = len(patent_records)
         collected: list[PatentAssessment] = []
         latest: PatentAssessment | None = None
+        high_n = med_n = low_n = 0
+        kept_ids = keep_low_ids or set()
+        started_at = time.monotonic()
+        last_log_at = started_at
         for checked, record in enumerate(patent_records, start=1):
             if stop_event is not None and stop_event.is_set():
-                return collected, True
+                return collected, True, {"high": high_n, "medium": med_n, "low": low_n}
             record_id, title, abstract = _scoring_text(record)
-            if self._has_cached_score(record_id, title, abstract):
-                assessment = self.analyze_patent(record, cache_only=True)
-                if assessment is not None:
-                    collected.append(assessment)
-                    latest = assessment
-                    if assessment.intelligence_value == "HIGH":
-                        logger.info(
-                            "🎯 HIGH VALUE TARGET: %s (%s) - %s",
-                            assessment.record_id,
-                            assessment.jurisdiction,
-                            assessment.summary,
+            with _scoring_cache_lock:
+                cached = get_cached_score(
+                    self.scoring_cache,
+                    record_id,
+                    title,
+                    abstract,
+                    self._resolved_system_prompt,
+                    self.scoring_model,
+                    self.scoring_thinking_level,
+                    cached_prompt_hash=self._prompt_hash,
+                )
+            if cached is not None:
+                cached_score = float(cached.get("score", 0.0))
+                # Fast path: skip building full PatentAssessment objects for clearly-LOW
+                # unreviewed patents when discard_low is active (score < 25 can never be
+                # boosted to MEDIUM/HIGH by legal status or IPC/CPC).
+                if (
+                    discard_low
+                    and record_id not in kept_ids
+                    and cached_score < min(25.0, self.relevance_threshold)
+                ):
+                    low_n += 1
+                    with _scoring_cache_lock:
+                        self._batch_usage["cache_hits"] += 1
+                else:
+                    assessment = self.analyze_patent(record, cache_only=True)
+                    if assessment is not None:
+                        if assessment.intelligence_value == "HIGH":
+                            high_n += 1
+                            logger.debug(
+                                "HIGH VALUE TARGET: %s (%s) - %s",
+                                assessment.record_id,
+                                assessment.jurisdiction,
+                                assessment.summary,
+                            )
+                        elif assessment.intelligence_value == "MEDIUM":
+                            med_n += 1
+                        else:
+                            low_n += 1
+                        keep = (
+                            not discard_low
+                            or assessment.intelligence_value in ("HIGH", "MEDIUM")
+                            or record_id in kept_ids
                         )
-            report = latest is not None or checked % 200 == 0 or checked == total
+                        if keep:
+                            collected.append(assessment)
+                            latest = assessment
+            now = time.monotonic()
+            if now - last_log_at >= 5.0:
+                logger.info(
+                    "%s",
+                    self._format_scoring_progress(
+                        language=str(record.get("search_language") or ""),
+                        high_n=high_n,
+                        med_n=med_n,
+                        low_n=low_n,
+                        remaining=max(0, total - checked),
+                        processed_in_batch=checked,
+                        elapsed=now - started_at,
+                    ),
+                )
+                last_log_at = now
+            report = latest is not None or checked % 250 == 0 or checked == total
             if report and progress_callback is not None:
                 progress_callback(
                     checked,
                     total,
-                    f"Loading saved scores {len(collected):,} found · checked {checked:,}/{total:,}",
+                    f"Loading saved scores {high_n + med_n + low_n:,} found · checked {checked:,}/{total:,}",
                     latest,
                 )
                 latest = None
-            if checked % 25 == 0:
+            if checked % 250 == 0:
                 time.sleep(0)
-        return collected, False
+        return collected, False, {"high": high_n, "medium": med_n, "low": low_n}
 
     def _score_records(
         self,
@@ -742,27 +1016,133 @@ class AnalystAgent:
         total: int,
         completed_offset: int,
         status_label: str,
+        discard_low: bool = False,
+        keep_low_ids: set[str] | None = None,
     ) -> tuple[list[PatentAssessment], bool, str | None]:
         if not patent_records:
             return [], False, None
 
-        future_to_record = {
-            _executor.submit(
-                self.analyze_patent,
-                record,
-                ignore_cache=ignore_cache,
-                cache_only=cache_only,
-            ): record
-            for record in patent_records
-        }
-        pending = set(future_to_record)
         collected: list[PatentAssessment] = []
         completed = completed_offset
         stopped = False
         quota_message: str | None = None
+        high_n = med_n = low_n = 0
+        kept_ids = keep_low_ids or set()
+        started_at = time.monotonic()
+        last_log_at = started_at
+
+        # Process already-cached patents inline without creating tens of thousands of futures.
+        to_score: list[dict[str, Any]] = []
+        if not ignore_cache:
+            for record in patent_records:
+                if stop_event is not None and stop_event.is_set():
+                    stopped = True
+                    return collected, stopped, quota_message
+                record_id, title, abstract = _scoring_text(record)
+                with _scoring_cache_lock:
+                    cached = get_cached_score(
+                        self.scoring_cache,
+                        record_id,
+                        title,
+                        abstract,
+                        self._resolved_system_prompt,
+                        self.scoring_model,
+                        self.scoring_thinking_level,
+                        cached_prompt_hash=self._prompt_hash,
+                    )
+                if cached is None:
+                    to_score.append(record)
+                    continue
+                completed += 1
+                cached_score = float(cached.get("score", 0.0))
+                latest: PatentAssessment | None = None
+                if (
+                    discard_low
+                    and record_id not in kept_ids
+                    and cached_score < min(25.0, self.relevance_threshold)
+                ):
+                    low_n += 1
+                    with _scoring_cache_lock:
+                        self._batch_usage["cache_hits"] += 1
+                else:
+                    assessment = self.analyze_patent(record, cache_only=True)
+                    if assessment is not None:
+                        if assessment.intelligence_value == "HIGH":
+                            high_n += 1
+                            logger.debug(
+                                "HIGH VALUE TARGET: %s (%s) - %s",
+                                assessment.record_id,
+                                assessment.jurisdiction,
+                                assessment.summary,
+                            )
+                        elif assessment.intelligence_value == "MEDIUM":
+                            med_n += 1
+                        else:
+                            low_n += 1
+                        keep = (
+                            not discard_low
+                            or assessment.intelligence_value in ("HIGH", "MEDIUM")
+                            or record_id in kept_ids
+                        )
+                        if keep:
+                            collected.append(assessment)
+                            latest = assessment
+                now = time.monotonic()
+                if now - last_log_at >= 5.0:
+                    logger.info(
+                        "%s",
+                        self._format_scoring_progress(
+                            language=str(record.get("search_language") or ""),
+                            high_n=high_n,
+                            med_n=med_n,
+                            low_n=low_n,
+                            remaining=max(0, total - completed),
+                            processed_in_batch=completed - completed_offset,
+                            elapsed=now - started_at,
+                        ),
+                    )
+                    last_log_at = now
+                if progress_callback and (latest is not None or completed % 250 == 0 or completed == total):
+                    progress_callback(
+                        completed,
+                        total,
+                        f"Loaded {completed:,}/{total:,} saved scores",
+                        latest,
+                    )
+                if completed % 250 == 0:
+                    time.sleep(0)
+        else:
+            to_score = list(patent_records)
+
+        if not to_score:
+            return collected, stopped, quota_message
+
+        # Reset timer for live API calls so ETA reflects actual Gemini throughput.
+        api_started_at = time.monotonic()
+        api_completed = 0
+        max_in_flight = max(1, MAX_CONCURRENT_SCORING * 2)
+        pending_iter = iter(to_score)
+        future_to_record: dict[Any, dict[str, Any]] = {}
+        pending: set[Any] = set()
+
+        def _submit_more() -> None:
+            while len(pending) < max_in_flight:
+                try:
+                    rec = next(pending_iter)
+                except StopIteration:
+                    return
+                fut = _executor.submit(
+                    self.analyze_patent,
+                    rec,
+                    ignore_cache=ignore_cache,
+                    cache_only=cache_only,
+                )
+                future_to_record[fut] = rec
+                pending.add(fut)
 
         def _take(future: Any) -> None:
-            nonlocal completed, quota_message
+            nonlocal completed, api_completed, quota_message, high_n, med_n, low_n, last_log_at
+            record = future_to_record.pop(future, None) or {}
             if future.cancelled():
                 return
             try:
@@ -774,23 +1154,45 @@ class AnalystAgent:
                 logger.error("Failed to analyze patent: %s", exc)
                 assessment = None
             completed += 1
+            api_completed += 1
             if assessment is not None:
                 collected.append(assessment)
                 if assessment.intelligence_value == "HIGH":
-                    logger.info(
-                        "🎯 HIGH VALUE TARGET: %s (%s) - %s",
+                    high_n += 1
+                    logger.debug(
+                        "HIGH VALUE TARGET: %s (%s) - %s",
                         assessment.record_id,
                         assessment.jurisdiction,
                         assessment.summary,
                     )
+                elif assessment.intelligence_value == "MEDIUM":
+                    med_n += 1
+                else:
+                    low_n += 1
+            now = time.monotonic()
+            if now - last_log_at >= 5.0:
+                logger.info(
+                    "%s",
+                    self._format_scoring_progress(
+                        language=str(record.get("search_language") or ""),
+                        high_n=high_n,
+                        med_n=med_n,
+                        low_n=low_n,
+                        remaining=max(0, total - completed),
+                        processed_in_batch=api_completed,
+                        elapsed=now - api_started_at,
+                    ),
+                )
+                last_log_at = now
             if progress_callback:
                 progress_callback(
                     completed,
                     total,
-                    f"{status_label} {completed}/{total} patents",
+                    f"{status_label} {completed:,}/{total:,} patents",
                     assessment,
                 )
 
+        _submit_more()
         while pending:
             user_stop = stop_event is not None and stop_event.is_set()
             if user_stop or quota_message:
@@ -809,6 +1211,8 @@ class AnalystAgent:
             finished, pending = wait(pending, timeout=0.4, return_when=FIRST_COMPLETED)
             for future in finished:
                 _take(future)
+            if not (stop_event is not None and stop_event.is_set()) and not quota_message:
+                _submit_more()
         return collected, stopped, quota_message
 
     def filter_high_priority(self, assessments: list[PatentAssessment]) -> list[PatentAssessment]:
