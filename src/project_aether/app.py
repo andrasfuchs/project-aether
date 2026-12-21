@@ -521,6 +521,10 @@ def _download_cache_seed(seeds: list) -> None:
         return
     unit = "file" if total_files == 1 else "files"
     progress.progress(1.0, text=f"Downloaded {total_files} cache {unit}.")
+    st.session_state.pop("_startup_cache_loaded", None)
+    st.session_state.pop("dashboard", None)
+    st.session_state.pop("assessments", None)
+    st.session_state["scoring_note"] = ""
     st.rerun()
 
 
@@ -565,9 +569,13 @@ def main() -> None:
         key="main_tabs",
     )
 
-    def _mission_kwargs(*, score_cached_only: bool) -> dict[str, object]:
+    def _mission_kwargs(*, score_cached_only: bool, use_interrupted: bool = True) -> dict[str, object]:
         """Saved search when one is paused, otherwise the sidebar query."""
-        spec = load_interrupted_search() if st.session_state.get("search_paused") else None
+        spec = (
+            load_interrupted_search()
+            if use_interrupted and st.session_state.get("search_paused")
+            else None
+        )
         scoring = {
             "scoring_model": st.session_state["llm_scoring_model"],
             "scoring_thinking_level": st.session_state["llm_scoring_thinking_level"],
@@ -625,7 +633,7 @@ def main() -> None:
                     st.session_state["search_result_files"] = snap["result_files"]
                     st.session_state["search_errors"] = []
                 else:
-                    kwargs = _mission_kwargs(score_cached_only=True)
+                    kwargs = _mission_kwargs(score_cached_only=True, use_interrupted=False)
                     kwargs["enable_lens"] = False
                     kwargs["enable_epo"] = False
                     kwargs["enable_gemini"] = False
