@@ -35,9 +35,8 @@ from project_aether.core.llm_scoring import (
     DEFAULT_SCORING_SYSTEM_PROMPT,
     DEFAULT_SCORING_THINKING_LEVEL,
 )
-from project_aether.core.reviews import build_calibration_prompt_block
+from project_aether.core.reviews import build_calibration_prompt_block, get_reviews_map
 from project_aether.core.search_cache import (
-    SEARCH_SAVE_INTERVAL_SECONDS,
     append_search_checkpoint,
     cached_search_filename,
     cached_search_frontier,
@@ -137,6 +136,10 @@ def execute_patent_search(
     progress_callback: Callable[[SearchProgressEvent], None] | None = None,
     stop_event: threading.Event | None = None,
     score_cached_only: bool = False,
+    enable_lens: bool = True,
+    enable_epo: bool = True,
+    enable_gemini: bool = True,
+    discard_low_signal: bool = False,
 ) -> SearchRunResult:
     """
     Execute multilingual patent search, deduplication, and native-multilingual
@@ -152,12 +155,16 @@ def execute_patent_search(
     selected_provider = config.normalized_patent_provider
     if selected_provider == "lens":
         primary_connector: Any = LensConnector()
+        primary_enabled = enable_lens
         fallback_provider = "epo"
         fallback_connector: Any = EPOConnector()
+        fallback_enabled = enable_epo
     else:
         primary_connector = EPOConnector()
+        primary_enabled = enable_epo
         fallback_provider = "lens"
         fallback_connector = LensConnector()
+        fallback_enabled = enable_lens
 
     if not keyword_config:
         result_bundle.errors.append(
@@ -200,8 +207,8 @@ def execute_patent_search(
             }
         )
 
-    _persist_active_search()
-    slice_deadline = time.monotonic() + SEARCH_SAVE_INTERVAL_SECONDS
+    if not score_cached_only:
+        _persist_active_search()
 
     calibration_block = build_calibration_prompt_block() if use_calibration_examples else ""
     chosen_scoring_model = scoring_model or config.llm_scoring_model or DEFAULT_SCORING_MODEL
@@ -212,6 +219,20 @@ def execute_patent_search(
     )
     chosen_prompt = scoring_system_prompt or DEFAULT_SCORING_SYSTEM_PROMPT
 
+    _emit_progress(
+        progress_callback,
+        status_text="Loading scoring cache…",
+        progress_percent=6,
+    )
+
+    def _on_scoring_cache_progress(count: int) -> None:
+        pct = min(9, 6 + int(count / 10000))
+        _emit_progress(
+            progress_callback,
+            status_text=f"Loading scoring cache ({count:,} entries)…",
+            progress_percent=pct,
+        )
+
     analyst = AnalystAgent(
         keyword_config=keyword_config,
         scoring_system_prompt=chosen_prompt,
@@ -220,6 +241,8 @@ def execute_patent_search(
         relevance_threshold=relevance_threshold,
         high_threshold=high_threshold,
         calibration_examples=calibration_block,
+        enable_gemini=enable_gemini,
+        cache_progress_callback=_on_scoring_cache_progress,
     )
     generator = ArtifactGenerator()
 
@@ -265,7 +288,7 @@ def execute_patent_search(
                     progress_percent=base_pct + 2,
                     total_scanned=len(all_results),
                 )
-            elif config.google_api_key:
+            elif enable_gemini and config.google_api_key:
                 _emit_progress(
                     progress_callback,
                     status_text=f"Translating keywords to {language_name}...",
@@ -316,6 +339,7 @@ def execute_patent_search(
             }
             cached_result = None
             checkpoint = None
+            cache_load_elapsed = 0.0
             if not force_refresh_search:
                 _emit_progress(
                     progress_callback,
@@ -323,7 +347,6 @@ def execute_patent_search(
                     progress_percent=max(8, base_pct),
                     total_scanned=len(all_results),
                 )
-                time.sleep(0.2)
             if force_refresh_search:
                 discard_search_checkpoint(**cache_args, including_full_text=True)
             else:
@@ -339,11 +362,13 @@ def execute_patent_search(
                         total_scanned=count,
                     )
 
+                cache_load_started = time.monotonic()
                 cached_result = get_cached_search_results(
                     **cache_args,
                     slim=True,
                     on_progress=_on_cache_read,
                 )
+                cache_load_elapsed = time.monotonic() - cache_load_started
                 if cached_result is None:
                     checkpoint = load_search_checkpoint(**cache_args, include_records=False)
             restored_count = int(checkpoint["record_count"]) if checkpoint else 0
@@ -394,6 +419,7 @@ def execute_patent_search(
             if (
                 cached_result is not None
                 and isinstance(primary_connector, LensConnector)
+                and primary_enabled
                 and not score_cached_only
             ):
                 cached_total = int(cached_result.get("total_from_api") or 0)
@@ -445,9 +471,10 @@ def execute_patent_search(
 
             if cached_result is not None:
                 logger.info(
-                    "Using cached search results for %s (%d results)",
+                    "Loaded cached search results for %s (%d results) in %.2f seconds",
                     language_name,
                     len(cached_result.get("data", [])),
+                    cache_load_elapsed,
                 )
                 search_result = cached_result
                 provider_used = search_result.get("provider_used", selected_provider)
@@ -512,7 +539,6 @@ def execute_patent_search(
                         "skip_ids": skip_ids,
                         "known_total": known_total,
                         "on_batch": _on_search_batch,
-                        "deadline": slice_deadline,
                     }
 
                 if score_cached_only:
@@ -521,8 +547,17 @@ def execute_patent_search(
                     )
                     continue
 
+                if not primary_enabled and not fallback_enabled:
+                    result_bundle.warnings.append(
+                        f"No cached {language_name} search and live providers are disabled. "
+                        "Enable Lens or EPO OPS fallback at the top of the page to download it."
+                    )
+                    continue
+
                 cache_complete = True
                 try:
+                    if not primary_enabled:
+                        raise RuntimeError(f"{selected_provider.upper()} provider is disabled.")
                     search_result = asyncio.run(
                         primary_connector.search_by_jurisdiction(
                             jurisdiction=jurisdiction,
@@ -573,6 +608,11 @@ def execute_patent_search(
                         )
                         return result_bundle
                     else:
+                        if not fallback_enabled:
+                            raise RuntimeError(
+                                f"Primary provider ({selected_provider.upper()}) unavailable/failed "
+                                f"({primary_exc}) and fallback provider ({fallback_provider.upper()}) is disabled."
+                            )
                         logger.warning(
                             "Primary provider (%s) failed for %s: %s. Trying fallback provider.",
                             selected_provider,
@@ -601,20 +641,6 @@ def execute_patent_search(
                                 f"Primary error: {primary_exc} | Fallback error: {fallback_exc}"
                             ) from fallback_exc
 
-                if cached_result is None and search_result.get("time_slice"):
-                    saved_now = load_search_checkpoint(**cache_args, include_records=False)
-                    saved_count = int(saved_now["record_count"]) if saved_now else restored_count
-                    result_bundle.paused = True
-                    _emit_progress(
-                        progress_callback,
-                        status_text=(
-                            f"Saved {saved_count:,} {language_name} patents. Continuing search..."
-                        ),
-                        progress_percent=base_pct,
-                        total_scanned=len(all_results) + saved_count,
-                    )
-                    return result_bundle
-
                 if cached_result is None:
                     search_result["provider_used"] = provider_used
                     if fallback_reason:
@@ -626,6 +652,12 @@ def execute_patent_search(
                         if fresh_total is not None:
                             search_result["total_from_api"] = fresh_total
                     if cache_complete:
+                        _emit_progress(
+                            progress_callback,
+                            status_text=f"Saving {language_name} search cache...",
+                            progress_percent=base_pct + int(28 / total_langs),
+                            total_scanned=len(all_results) + len(search_result.get("data") or []),
+                        )
                         set_cached_search_results(
                             **cache_args,
                             results=search_result,
@@ -648,6 +680,7 @@ def execute_patent_search(
                 patent.setdefault("epo_id", None)
                 patent.setdefault("provider_name", provider_used)
                 patent.setdefault("provider_record_id", rid)
+                patent.setdefault("search_language", language_name)
                 patent.setdefault("is_fallback", provider_used != selected_provider)
                 if fallback_reason:
                     patent.setdefault("fallback_reason", fallback_reason)
@@ -721,6 +754,14 @@ def execute_patent_search(
         total_scanned=len(all_results),
     )
 
+    reviewed_ids: set[str] = set()
+    if discard_low_signal:
+        all_rids = [
+            str(r.get("record_id") or r.get("lens_id") or r.get("epo_id") or "")
+            for r in all_results
+        ]
+        reviewed_ids = set(get_reviews_map([rid for rid in all_rids if rid]).keys())
+
     counts = {"high": 0, "medium": 0, "low": 0}
     seen_score_ids: set[str] = set()
     loaded: list[PatentAssessment] = []
@@ -737,13 +778,19 @@ def execute_patent_search(
 
         if assessment is not None and assessment.record_id not in seen_score_ids:
             seen_score_ids.add(assessment.record_id)
-            loaded.append(assessment)
             if assessment.intelligence_value == "HIGH":
                 counts["high"] += 1
             elif assessment.intelligence_value == "MEDIUM":
                 counts["medium"] += 1
             else:
                 counts["low"] += 1
+            keep_live = (
+                not discard_low_signal
+                or assessment.intelligence_value in ("HIGH", "MEDIUM")
+                or assessment.record_id in reviewed_ids
+            )
+            if keep_live:
+                loaded.append(assessment)
         now = time.monotonic()
         if now - last_publish >= 1.0 or completed >= total:
             publish_live_assessments(loaded)
@@ -764,10 +811,12 @@ def execute_patent_search(
         progress_callback=_on_analysis_progress,
         stop_event=stop_event,
         cache_only=score_cached_only,
+        discard_low=discard_low_signal and score_cached_only,
+        keep_low_ids=reviewed_ids if discard_low_signal else None,
     )
     assessments = batch.assessments
-    partial = bool(batch.stopped or batch.quota_message or score_cached_only)
-    if partial and len(assessments) == len(all_results) and not batch.quota_message:
+    partial = bool(batch.stopped or batch.quota_message or batch.unscored_count or score_cached_only)
+    if partial and len(assessments) == len(all_results) and not batch.quota_message and not batch.unscored_count:
         partial = False
     if partial:
         if batch.quota_message:
@@ -775,9 +824,18 @@ def execute_patent_search(
                 f"{batch.quota_message} {len(assessments):,} of {len(all_results):,} patents "
                 "are ready to browse. Run search again to continue."
             )
-        else:
+        elif batch.unscored_count:
             note = (
-                f"Scored {len(assessments):,} of {len(all_results):,} patents. "
+                f"Showing {len(assessments):,} scored of {len(all_results):,} patents "
+                f"({batch.unscored_count:,} unscored). Enable **Google Gemini** at the top of "
+                "the page and run again to score the rest."
+            )
+        else:
+            scored_total = (
+                sum(batch.counts.values()) if batch.counts is not None else len(assessments)
+            )
+            note = (
+                f"Scored {scored_total:,} of {len(all_results):,} patents. "
                 "Search Results and Detailed Analysis show these. Run search again to continue."
             )
         result_bundle.scoring_note = note
@@ -786,6 +844,18 @@ def execute_patent_search(
         assessments=[a.to_dict() for a in assessments],
         jurisdictions=[jurisdiction] if jurisdiction else ["ALL"],
     )
+    if batch.counts is not None and discard_low_signal and score_cached_only:
+        total_n = int(batch.counts["high"]) + int(batch.counts["medium"]) + int(batch.counts["low"])
+        dashboard.total_patents_searched = total_n
+        dashboard.high_priority_count = int(batch.counts["high"])
+        dashboard.medium_priority_count = int(batch.counts["medium"])
+        dashboard.low_priority_count = int(batch.counts["low"])
+    if discard_low_signal:
+        assessments = [
+            a
+            for a in assessments
+            if a.intelligence_value in ("HIGH", "MEDIUM") or a.record_id in reviewed_ids
+        ]
 
     if result_bundle.scoring_note is None:
         _emit_progress(

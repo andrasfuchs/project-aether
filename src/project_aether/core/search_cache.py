@@ -378,6 +378,8 @@ def _preserve_partial_locked(entry_path: Path, jsonl_path: Path) -> list[dict[st
                     index[record_id] = base_offset + offset
                 release_patent_full_text(record)
                 slim.append(record)
+                if len(slim) % 50 == 0:
+                    time.sleep(0)
         target.flush()
         os.fsync(target.fileno())
     _write_index(idx_path, index)
@@ -423,13 +425,27 @@ def _slim_result_payload_locked(entry_path: Path, results: dict[str, Any]) -> bo
     return True
 
 
-def _rewrite_cache_entry(file_path: Path, entry: dict[str, Any]) -> None:
+def _dump_json_file(file_path: Path, payload: Any) -> None:
+    """Atomically write JSON, preferring orjson so large saves stay fast and non-blocking."""
     temporary = file_path.with_suffix(".json.tmp")
-    with temporary.open("w", encoding="utf-8") as handle:
-        json.dump(entry, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.flush()
-        os.fsync(handle.fileno())
+    try:
+        import orjson
+    except ImportError:
+        with temporary.open("w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+            handle.flush()
+            os.fsync(handle.fileno())
+    else:
+        raw = orjson.dumps(payload)
+        with temporary.open("wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
     os.replace(temporary, file_path)
+
+
+def _rewrite_cache_entry(file_path: Path, entry: dict[str, Any]) -> None:
+    _dump_json_file(file_path, entry)
 
 
 def cached_search_filename(
@@ -680,11 +696,36 @@ def _read_slim_search_entry(
     path: Path,
     on_progress: Callable[[int], None] | None = None,
 ) -> dict[str, Any]:
-    """Stream a saved search and keep only the fields scoring needs.
+    """Read a saved search and keep only the fields scoring needs.
 
-    Parsing the whole file at once turns a few hundred megabytes of JSON into
-    well over a gigabyte of objects and gets the hosted app killed.
+    Prefers `orjson.loads` (~10x faster than stdlib JSONDecoder.raw_decode) and
+    falls back to streaming raw_decode if `orjson` is unavailable or hits MemoryError.
     """
+    try:
+        import orjson
+    except ImportError:
+        orjson = None
+
+    if orjson is not None:
+        try:
+            entry = orjson.loads(path.read_bytes())
+            results = entry.get("results")
+            if isinstance(results, dict) and isinstance(results.get("data"), list):
+                data = results["data"]
+                slim_rows: list[Any] = []
+                for idx, row in enumerate(data, start=1):
+                    slim_rows.append(_slim_cached_record(row) if isinstance(row, dict) else row)
+                    if on_progress is not None and idx % 1000 == 0:
+                        on_progress(idx)
+                    if idx % 500 == 0:
+                        time.sleep(0)
+                results["data"] = slim_rows
+                if on_progress is not None:
+                    on_progress(len(slim_rows))
+            return entry
+        except MemoryError:
+            logger.warning("orjson hit MemoryError reading %s; falling back to streaming", path.name)
+
     decoder = json.JSONDecoder()
     with path.open("r", encoding="utf-8") as handle:
         window = ""
@@ -880,12 +921,7 @@ def set_cached_search_results(
                 results["data"] = preserved
             results["filtered_total"] = len(results["data"])
         _slim_result_payload_locked(file_path, results)
-        temporary = file_path.with_suffix(".json.tmp")
-        with temporary.open("w", encoding="utf-8") as handle:
-            json.dump(entry, handle, ensure_ascii=False, separators=(",", ":"))
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, file_path)
+        _dump_json_file(file_path, entry)
         discard_search_checkpoint(
             cache,
             provider=provider,
@@ -1154,6 +1190,8 @@ def discard_search_checkpoint(
 
 def clean_expired_entries(cache: dict[str, Any]) -> int:
     """Remove expired per-query JSON files from the cache directory."""
+    if CACHE_EXPIRATION_DAYS is None:
+        return 0
     target_dir = Path(cache.get("dir") or get_search_cache_dir())
     if not target_dir.exists():
         return 0
