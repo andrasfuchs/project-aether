@@ -174,6 +174,102 @@ def inject_global_styles() -> None:
     .aether-dot--err { background-color: var(--signal-high); }
     .aether-dot--muted { background-color: var(--text-muted); }
 
+    .aether-progress-heading {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin: 0.2rem 0 0.6rem 0;
+    }
+
+    .aether-inline-spinner {
+        width: 16px;
+        height: 16px;
+        margin: 0 0.35rem;
+        border: 2.5px solid rgba(37, 99, 235, 0.2);
+        border-top-color: #2563EB;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+        animation: aether-spin 0.8s linear infinite;
+    }
+
+    @keyframes aether-spin {
+        to { transform: rotate(360deg); }
+    }
+
+    /* Clickable masthead provider toggles matching original status pills */
+    .st-key-aether_masthead {
+        padding-bottom: 0.7rem;
+        margin-bottom: 0.9rem;
+        border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .st-key-aether_masthead_status {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.95rem;
+        flex-wrap: nowrap;
+    }
+
+    .st-key-aether_masthead_status > div {
+        width: auto !important;
+        flex: 0 0 auto !important;
+    }
+
+    [class*="st-key-toggle_dot_"] button {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        min-height: 0 !important;
+        height: auto !important;
+        width: auto !important;
+        line-height: 1.4 !important;
+        font-size: var(--text-sm) !important;
+        font-weight: 400 !important;
+        color: var(--text-secondary) !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 0.4rem !important;
+        white-space: nowrap !important;
+        cursor: pointer !important;
+    }
+
+    [class*="st-key-toggle_dot_"] button:hover {
+        color: var(--text-primary) !important;
+        background: transparent !important;
+        border: none !important;
+    }
+
+    [class*="st-key-toggle_dot_"] button:focus,
+    [class*="st-key-toggle_dot_"] button:focus-visible {
+        box-shadow: none !important;
+        outline: none !important;
+    }
+
+    [class*="st-key-toggle_dot_"] button::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+        background-color: var(--signal-high);
+    }
+
+    [class*="st-key-toggle_dot_"][class*="_on"] button::before {
+        background-color: var(--signal-ok);
+    }
+
+    [class*="st-key-toggle_dot_"] button p {
+        font-size: var(--text-sm) !important;
+        font-weight: 400 !important;
+        line-height: 1.4 !important;
+        margin: 0 !important;
+    }
+
     /* Architectural Metric Cards (inset top accent avoids rounded-corner pinching) */
     .aether-metric-card {
         position: relative;
@@ -756,7 +852,8 @@ def inject_global_styles() -> None:
     }
 
     /* Hide the underlying file uploader widget triggered by Upload/Replace PDF button */
-    .st-key-aether_hidden_pdf_uploader_wrap {
+    .st-key-aether_hidden_pdf_uploader_wrap,
+    .st-key-aether_hidden_reviews_uploader_wrap {
         position: absolute !important;
         width: 0 !important;
         height: 0 !important;

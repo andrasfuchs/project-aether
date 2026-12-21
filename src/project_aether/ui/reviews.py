@@ -215,14 +215,52 @@ def render_reviews_tab() -> None:
     ex_col, im_col = st.columns(2, vertical_alignment="top")
     with ex_col:
         st.download_button(
-            "Export reviews JSON",
+            "Export reviews to JSON",
             data=export_reviews_json().encode("utf-8"),
             file_name="aether_reviews.json",
             mime="application/json",
             width="stretch",
         )
     with im_col:
-        uploaded = st.file_uploader("Import reviews JSON", type=["json"], key="reviews_import_uploader")
+        st.button(
+            "Import reviews from JSON",
+            key="reviews_import_trigger",
+            width="stretch",
+        )
+        with st.container(key="aether_hidden_reviews_uploader_wrap"):
+            uploaded = st.file_uploader(
+                "Import reviews from JSON",
+                type=["json"],
+                key="reviews_import_uploader",
+                label_visibility="collapsed",
+            )
+        st.iframe(
+            """
+<script>
+(function() {
+  const doc = window.parent.document;
+  if (doc.__aetherReviewsImportHandler) {
+    doc.removeEventListener('click', doc.__aetherReviewsImportHandler, true);
+  }
+  const handler = function(e) {
+    const btn = e.target.closest ? e.target.closest('button') : null;
+    if (!btn) return;
+    if ((btn.innerText || '').trim() === 'Import reviews from JSON') {
+      const inp = doc.querySelector('.st-key-aether_hidden_reviews_uploader_wrap input[type="file"]');
+      if (inp) {
+        e.preventDefault();
+        e.stopPropagation();
+        inp.click();
+      }
+    }
+  };
+  doc.__aetherReviewsImportHandler = handler;
+  doc.addEventListener('click', handler, true);
+})();
+</script>
+""",
+            height=1,
+        )
         if uploaded is not None:
             try:
                 count = import_reviews_json(uploaded.read().decode("utf-8"))

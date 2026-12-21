@@ -122,7 +122,10 @@ def render_results_tab(assessments, jurisdiction_map):
             }
         )
 
-    st.caption(f"Showing {len(rows)} of {len(sorted_assessments)} patents · Click any row to load it in Detailed Analysis.")
+    st.caption(
+        f"Showing {len(rows)} of {len(sorted_assessments)} patents · "
+        "Click any row or cell (except Provider) to highlight it and open Detailed Analysis."
+    )
 
     if not rows:
         st.warning("No patents match the active filters.")
@@ -130,13 +133,38 @@ def render_results_tab(assessments, jurisdiction_map):
 
     df = pd.DataFrame(rows)
 
+    # Keep the highlighted row in sync with the patent selected in Detailed Analysis.
+    active_rid = st.session_state.get("analysis_record_selector")
+    active_row_idx: int | None = None
+    if active_rid:
+        matches = df.index[df["Record ID"] == active_rid].tolist()
+        if matches:
+            active_row_idx = int(matches[0])
+
+    if st.session_state.get("_results_synced_rid") != active_rid:
+        st.session_state["_results_synced_rid"] = active_rid
+        st.session_state["_results_table_ver"] = int(st.session_state.get("_results_table_ver", 0)) + 1
+
+    table_ver = int(st.session_state.get("_results_table_ver", 0))
+    selection_default = (
+        {"selection": {"rows": [active_row_idx]}}
+        if active_row_idx is not None
+        else None
+    )
+
     event = st.dataframe(
         df,
+        key=f"search_results_table_{table_ver}",
         width="stretch",
         hide_index=True,
         on_select="rerun",
-        selection_mode="single-row",
+        selection_mode=["single-row", "single-cell"],
+        selection_default=selection_default,
         column_config={
+            "Record ID": st.column_config.TextColumn("Record ID", disabled=True),
+            "Patent #": st.column_config.TextColumn("Patent #", disabled=True),
+            "Title": st.column_config.TextColumn("Title", disabled=True),
+            "Priority": st.column_config.TextColumn("Priority", disabled=True),
             "Relevance Score": st.column_config.ProgressColumn(
                 "Relevance Score",
                 min_value=0,
@@ -148,24 +176,37 @@ def render_results_tab(assessments, jurisdiction_map):
                 min_value=0,
                 max_value=100,
                 format="%.0f",
+                disabled=True,
             ),
+            "Status": st.column_config.TextColumn("Status", disabled=True),
+            "Category": st.column_config.TextColumn("Category", disabled=True),
+            "Notes": st.column_config.TextColumn("Notes", disabled=True),
             "Link": st.column_config.LinkColumn("Provider", display_text="Open"),
         },
         height=520,
     )
 
     selection_obj = getattr(event, "selection", None)
+    selected_cells = getattr(selection_obj, "cells", []) if selection_obj else []
     selected_rows = getattr(selection_obj, "rows", []) if selection_obj else []
-    if selected_rows:
-        selected_idx = selected_rows[0]
-        selected_record_id = df.iloc[selected_idx]["Record ID"]
-        if st.session_state.get("_results_selection_sent") != selected_record_id:
-            st.session_state["_results_selection_sent"] = selected_record_id
-            st.session_state["analysis_record_selector"] = selected_record_id
-        st.success(
-            f"Selected **{selected_record_id}** ({df.iloc[selected_idx]['Patent #']}). "
-            "Open the **Detailed Analysis** tab to inspect, translate, or save your review."
-        )
+
+    clicked_idx: int | None = None
+    if selected_cells:
+        cell_idx, cell_col = selected_cells[0]
+        if cell_col != "Link" and 0 <= int(cell_idx) < len(df):
+            clicked_idx = int(cell_idx)
+    elif selected_rows:
+        row_idx = int(selected_rows[0])
+        if 0 <= row_idx < len(df) and row_idx != active_row_idx:
+            clicked_idx = row_idx
+
+    if clicked_idx is not None:
+        selected_record_id = df.iloc[clicked_idx]["Record ID"]
+        st.session_state["analysis_record_selector"] = selected_record_id
+        st.session_state["_results_synced_rid"] = selected_record_id
+        st.session_state["_results_table_ver"] = table_ver + 1
+        st.session_state["_open_detailed_analysis"] = True
+        st.rerun()
 
     # --- EXPORT ---
     exp_col1, exp_col2, _ = st.columns([1, 1, 4])

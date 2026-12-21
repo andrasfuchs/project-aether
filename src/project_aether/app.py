@@ -3,7 +3,6 @@ Project Aether - Patent Intelligence Workbench
 Main Streamlit application entry point.
 """
 
-import html
 import logging
 
 import streamlit as st
@@ -44,7 +43,13 @@ from project_aether.core.translation_service import (
     clear_translation_cache,
     get_translation_cache_stats,
 )
-from project_aether.services.cache_seed import CACHE_SEEDS, download_cache_seeds
+from project_aether.services.cache_seed import (
+    discover_cache_seeds,
+    download_cache_seeds,
+    format_bootstrap_button_label,
+    latest_modified_date,
+    local_cache_summary,
+)
 from project_aether.services.search import load_interrupted_search
 from project_aether.services.search_job import (
     live_assessments,
@@ -53,6 +58,11 @@ from project_aether.services.search_job import (
     search_job_view,
     start_search_job,
     take_search_job_result,
+)
+from project_aether.services.startup_snapshot import (
+    compute_cache_signature,
+    load_startup_snapshot,
+    save_startup_snapshot,
 )
 from project_aether.tools.inpadoc import INPADOC_CODES
 from project_aether.ui.analysis import render_deep_dive_tab
@@ -141,7 +151,7 @@ st.set_page_config(
     page_title="Project Aether",
     page_icon="A",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 inject_global_styles()
@@ -168,6 +178,10 @@ def _init_session_state() -> None:
         "llm_advisor_model": cfg.llm_advisor_model,
         "llm_advisor_thinking_level": cfg.llm_advisor_thinking_level,
         "llm_scoring_system_prompt": DEFAULT_SCORING_SYSTEM_PROMPT,
+        "lens_enabled": False,
+        "epo_enabled": False,
+        "gemini_enabled": False,
+        "discard_low_signal": True,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -212,32 +226,73 @@ def _thinking_select(label: str, state_key: str) -> None:
 def _render_masthead(config) -> None:
     primary = config.normalized_patent_provider
     secondary = "lens" if primary == "epo" else "epo"
-    labels = {"epo": "EPO OPS", "lens": "Lens"}
-    available = {"epo": config.is_epo_configured, "lens": config.is_lens_configured}
+    labels = {"epo": "EPO OPS", "lens": "Lens", "gemini": "Google Gemini"}
+    available = {
+        "epo": config.is_epo_configured,
+        "lens": config.is_lens_configured,
+        "gemini": config.is_llm_configured,
+    }
+    enabled_keys = {
+        "epo": "epo_enabled",
+        "lens": "lens_enabled",
+        "gemini": "gemini_enabled",
+    }
 
-    p_dot = "aether-dot--ok" if available[primary] else "aether-dot--err"
-    s_dot = "aether-dot--ok" if available[secondary] else "aether-dot--warn"
-    g_dot = "aether-dot--ok" if config.is_llm_configured else "aether-dot--warn"
+    def _toggle_provider(provider: str) -> None:
+        key = enabled_keys[provider]
+        if not available[provider]:
+            st.session_state[key] = False
+            st.toast(f"{labels[provider]} credentials are not configured.", icon="⚠️")
+            return
+        st.session_state[key] = not bool(st.session_state.get(key, False))
 
-    p_label = html.escape(labels[primary])
-    s_label = html.escape(labels[secondary])
-    g_text = "Gemini ready" if config.is_llm_configured else "Gemini offline"
+    def _is_on(provider: str) -> bool:
+        return bool(st.session_state.get(enabled_keys[provider], False)) and available[provider]
 
-    st.markdown(
-        f"""
-        <div class="aether-masthead">
-            <div class="aether-brand">
-                <span class="aether-wordmark">Project Aether</span>
-            </div>
-            <div class="aether-status-strip">
-                <span class="aether-status-item"><span class="aether-dot {p_dot}"></span>{p_label}</span>
-                <span class="aether-status-item"><span class="aether-dot {s_dot}"></span>{s_label} fallback</span>
-                <span class="aether-status-item"><span class="aether-dot {g_dot}"></span>{g_text}</span>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    with st.container(key="aether_masthead"):
+        left, right = st.columns([1.6, 1.4], vertical_alignment="center")
+        with left:
+            st.markdown(
+                '<div class="aether-brand"><span class="aether-wordmark">Project Aether</span></div>',
+                unsafe_allow_html=True,
+            )
+        with right, st.container(key="aether_masthead_status"):
+            p_on = _is_on(primary)
+            with st.container(key=f"toggle_dot_{primary}_{'on' if p_on else 'off'}"):
+                st.button(
+                    labels[primary],
+                    key=f"toggle_provider_{primary}",
+                    on_click=_toggle_provider,
+                    args=(primary,),
+                    help=(
+                        f"{labels[primary]} is {'enabled' if p_on else 'disabled'}. "
+                        "Click to toggle live API calls."
+                    ),
+                )
+            s_on = _is_on(secondary)
+            with st.container(key=f"toggle_dot_{secondary}_{'on' if s_on else 'off'}"):
+                st.button(
+                    f"{labels[secondary]} fallback",
+                    key=f"toggle_provider_{secondary}",
+                    on_click=_toggle_provider,
+                    args=(secondary,),
+                    help=(
+                        f"{labels[secondary]} fallback is {'enabled' if s_on else 'disabled'}. "
+                        "Click to toggle live fallback API calls."
+                    ),
+                )
+            g_on = _is_on("gemini")
+            with st.container(key=f"toggle_dot_gemini_{'on' if g_on else 'off'}"):
+                st.button(
+                    labels["gemini"],
+                    key="toggle_provider_gemini",
+                    on_click=_toggle_provider,
+                    args=("gemini",),
+                    help=(
+                        f"{labels['gemini']} is {'enabled' if g_on else 'disabled'}. "
+                        "Click to toggle live Gemini API calls."
+                    ),
+                )
 
 
 def _apply_score_run(selected: list, *, ignore_cache: bool, merge: bool, verb: str) -> None:
@@ -252,6 +307,7 @@ def _apply_score_run(selected: list, *, ignore_cache: bool, merge: bool, verb: s
         relevance_threshold=st.session_state["relevance_threshold"],
         high_threshold=st.session_state["high_priority_threshold"],
         calibration_examples=cal,
+        enable_gemini=bool(st.session_state.get("gemini_enabled", False)) and get_config().is_llm_configured,
     )
     working = "Re-evaluating" if ignore_cache else "Re-scoring"
     with st.spinner(f"{working} {len(selected):,} patents..."):
@@ -276,7 +332,7 @@ def _render_reevaluate_panel() -> None:
     medium_floor = round(float(st.session_state.get("relevance_threshold", 40)))
     medium_floor = min(100, max(0, medium_floor))
     if st.session_state.get("_reevaluate_range_anchor") != medium_floor:
-        st.session_state["reevaluate_score_range"] = (max(0, medium_floor - 10), medium_floor)
+        st.session_state["reevaluate_score_range"] = (max(0, medium_floor - 10), 100)
         st.session_state["_reevaluate_range_anchor"] = medium_floor
     score_min, score_max = st.slider(
         "Scores to re-evaluate",
@@ -285,7 +341,7 @@ def _render_reevaluate_panel() -> None:
         key="reevaluate_score_range",
         help=(
             "Patents whose current score is inside this range are sent to Gemini again. "
-            "The handles start 10 points below the medium line and on that line."
+            "The handles start 10 points below the medium line and at 100."
         ),
     )
     in_range = sum(
@@ -322,6 +378,12 @@ def _render_reevaluate_panel() -> None:
         st.error(str(exc))
 
 
+@st.cache_resource(show_spinner=False)
+def _cached_startup_snapshot(signature: str) -> dict | None:
+    _ = signature
+    return load_startup_snapshot(require_fresh=True)
+
+
 def _apply_finished_search_job() -> bool:
     """Store a finished background search in the session. Returns True when there was one."""
     result, error = take_search_job_result()
@@ -339,14 +401,22 @@ def _apply_finished_search_job() -> bool:
         if result.assessments:
             st.session_state["assessments"] = result.assessments
             st.session_state["dashboard"] = result.dashboard
+            if st.session_state.get("discard_low_signal", True) and not result.paused:
+                save_startup_snapshot(
+                    dashboard=result.dashboard,
+                    assessments=result.assessments,
+                    scoring_note=result.scoring_note or "",
+                    warnings=result.warnings,
+                    result_files=result.result_files,
+                )
     st.session_state["search_errors"] = errors
     st.session_state["search_warnings"] = warnings
     return True
 
 
-@st.fragment(run_every=1)
+@st.fragment(run_every=2)
 def _watch_running_search() -> None:
-    """Refresh the progress line once a second without redrawing the rest of the app."""
+    """Refresh the progress line every 2 seconds without redrawing the rest of the app."""
     view = search_job_view()
     if not view.running:
         if _apply_finished_search_job():
@@ -368,34 +438,47 @@ def _watch_running_search() -> None:
     )
 
 
-def _cache_seed_for(kind: str):
-    """Return the shared search file or the shared scores file."""
-    if kind == "search":
-        return CACHE_SEEDS[1]
-    return CACHE_SEEDS[0]
-
-
-@st.dialog("Replace the cache file")
+@st.dialog("Replace the cache files")
 def _bootstrap_cache_dialog(kind: str) -> None:
-    """Warn before a bootstrap download replaces the file already on this server."""
-    seed = _cache_seed_for(kind)
+    """Discover shared Drive files and warn before replacing local files."""
+    try:
+        seeds = discover_cache_seeds(kind)
+    except Exception as exc:
+        st.error(f"Could not list shared Google Drive files: {exc}")
+        if st.button("Close", width="stretch"):
+            st.session_state.pop("cache_seed_confirm", None)
+            st.rerun()
+        return
+
+    count = len(seeds)
+    unit = "file" if count == 1 else "files"
+    latest_date = latest_modified_date(seeds)
+    date_note = f", last modified {latest_date}" if latest_date else ""
+
     if kind == "search":
         st.warning(
-            "This replaces the search cache on this server with the shared patent list "
-            "(about 304 MB), whatever size the current file is. "
+            f"This downloads **{count} search cache {unit}**{date_note} from the shared "
+            "Google Drive folder and replaces any matching files on this server. "
             "Later runs reuse those patents instead of downloading them from Lens again. "
+            "Reviewer grades in the database are not changed."
+        )
+    elif kind == "translation":
+        st.warning(
+            f"This replaces the translation cache on this server with the shared "
+            f"**translation_cache.jsonl**{date_note} from Google Drive. "
+            "Saved English translations are reused without calling Gemini again. "
             "Reviewer grades in the database are not changed."
         )
     else:
         st.warning(
-            "This replaces the scoring cache on this server with the shared Gemini scores "
-            "(about 43 MB), whatever size the current file is. "
+            f"This replaces the scoring cache on this server with the shared "
+            f"**scoring_cache.jsonl**{date_note} from Google Drive. "
             "A patent is not sent to Gemini again when its saved score matches the current "
             "instructions. Reviewer grades in the database are not changed."
         )
     replace, cancel = st.columns(2)
-    if replace.button("Replace the file", type="primary", width="stretch"):
-        st.session_state["cache_seed_run"] = seed.relative_path
+    if replace.button(f"Download {count} {unit}", type="primary", width="stretch"):
+        st.session_state["cache_seed_run"] = seeds
         st.session_state.pop("cache_seed_confirm", None)
         st.rerun()
     if cancel.button("Cancel", width="stretch"):
@@ -403,29 +486,41 @@ def _bootstrap_cache_dialog(kind: str) -> None:
         st.rerun()
 
 
-def _download_cache_seed(relative_path: str) -> None:
-    seeds = [seed for seed in CACHE_SEEDS if seed.relative_path == relative_path]
+def _download_cache_seed(seeds: list) -> None:
     if not seeds:
         return
-    progress = st.progress(0.0, text="Starting the download.")
+    total_files = len(seeds)
+    progress = st.progress(0.0, text=f"Starting download of {total_files} file(s)...")
     try:
+        for idx, seed in enumerate(seeds, start=1):
 
-        def _on_progress(label: str, received: int, total: int | None) -> None:
-            received_mb = received / 1_048_576
-            if total:
-                progress.progress(
-                    min(1.0, received / total),
-                    text=f"{label}: {received_mb:.0f} of {total / 1_048_576:.0f} MB",
-                )
-            else:
-                progress.progress(0.0, text=f"{label}: {received_mb:.0f} MB")
+            def _on_progress(
+                label: str,
+                received: int,
+                total: int | None,
+                _idx: int = idx,
+            ) -> None:
+                received_mb = received / 1_048_576
+                if total:
+                    file_frac = min(1.0, received / total)
+                    overall = ((_idx - 1) + file_frac) / total_files
+                    progress.progress(
+                        min(1.0, overall),
+                        text=f"[{_idx}/{total_files}] {label}: {received_mb:.1f} of {total / 1_048_576:.1f} MB",
+                    )
+                else:
+                    progress.progress(
+                        (_idx - 1) / total_files,
+                        text=f"[{_idx}/{total_files}] {label}: {received_mb:.1f} MB",
+                    )
 
-        download_cache_seeds(seeds, on_progress=_on_progress)
+            download_cache_seeds([seed], on_progress=_on_progress)
     except Exception as exc:
         progress.empty()
         st.error(str(exc))
         return
-    progress.progress(1.0, text=f"{seeds[0].label} replaced.")
+    unit = "file" if total_files == 1 else "files"
+    progress.progress(1.0, text=f"Downloaded {total_files} cache {unit}.")
     st.rerun()
 
 
@@ -435,7 +530,7 @@ def main() -> None:
     st.session_state.pop("all_raw_results", None)
     st.session_state["search_paused"] = load_interrupted_search() is not None
     pending_seed = st.session_state.pop("cache_seed_run", None)
-    if isinstance(pending_seed, str):
+    if isinstance(pending_seed, list):
         _download_cache_seed(pending_seed)
     elif st.session_state.get("cache_seed_confirm"):
         _bootstrap_cache_dialog(str(st.session_state["cache_seed_confirm"]))
@@ -454,6 +549,9 @@ def main() -> None:
 
     _render_masthead(config)
 
+    if st.session_state.pop("_open_detailed_analysis", False):
+        st.session_state["main_tabs"] = "Detailed Analysis"
+
     tab_dashboard, tab_results, tab_analysis, tab_reviews, tab_settings, tab_live_logs = st.tabs(
         [
             "Dashboard",
@@ -462,7 +560,9 @@ def main() -> None:
             "Reviewed Patents",
             "Settings",
             "Logs",
-        ]
+        ],
+        default="Dashboard",
+        key="main_tabs",
     )
 
     def _mission_kwargs(*, score_cached_only: bool) -> dict[str, object]:
@@ -480,6 +580,10 @@ def main() -> None:
             "force_refresh_search": bool(force_refresh),
             "keyword_cache": st.session_state["keyword_cache"],
             "score_cached_only": score_cached_only,
+            "enable_lens": bool(st.session_state.get("lens_enabled", False)) and config.is_lens_configured,
+            "enable_epo": bool(st.session_state.get("epo_enabled", False)) and config.is_epo_configured,
+            "enable_gemini": bool(st.session_state.get("gemini_enabled", False)) and config.is_llm_configured,
+            "discard_low_signal": bool(st.session_state.get("discard_low_signal", True)),
         }
         if spec:
             spec.update(scoring)
@@ -498,15 +602,47 @@ def main() -> None:
 
     # --- DASHBOARD TAB ---
     with tab_dashboard:
+        if (
+            not st.session_state.get("_startup_cache_loaded")
+            and not run_mission
+            and not search_job_running()
+            and not st.session_state.get("dashboard")
+        ):
+            st.session_state["_startup_cache_loaded"] = True
+            inc_terms, _exc_terms = get_active_english_keywords(
+                st.session_state.get("keyword_config", {})
+            )
+            s_count, _s_date = local_cache_summary("search")
+            if inc_terms and s_count > 0:
+                snap = None
+                if st.session_state.get("discard_low_signal", True):
+                    snap = _cached_startup_snapshot(compute_cache_signature())
+                if snap is not None:
+                    st.session_state["dashboard"] = snap["dashboard"]
+                    st.session_state["assessments"] = snap["assessments"]
+                    st.session_state["scoring_note"] = snap["scoring_note"]
+                    st.session_state["search_warnings"] = snap["warnings"]
+                    st.session_state["search_result_files"] = snap["result_files"]
+                    st.session_state["search_errors"] = []
+                else:
+                    kwargs = _mission_kwargs(score_cached_only=True)
+                    kwargs["enable_lens"] = False
+                    kwargs["enable_epo"] = False
+                    kwargs["enable_gemini"] = False
+                    if start_search_job(**kwargs):
+                        st.session_state["search_errors"] = []
+                        st.session_state["search_warnings"] = []
+                        st.session_state["scoring_note"] = ""
+
         if run_mission:
-            if not config.is_epo_configured and not config.is_lens_configured:
-                st.error("Analysis aborted: both Lens primary provider and EPO fallback are unconfigured.")
+            lens_on = bool(st.session_state.get("lens_enabled", False)) and config.is_lens_configured
+            epo_on = bool(st.session_state.get("epo_enabled", False)) and config.is_epo_configured
+            if force_refresh and not lens_on and not epo_on:
+                st.error(
+                    "Bypass search cache requires a live provider. "
+                    "Click Lens or EPO OPS fallback at the top of the page to enable one."
+                )
             else:
-                if not config.is_patent_provider_configured and config.is_fallback_provider_configured:
-                    st.warning(
-                        f"Primary provider ({config.normalized_patent_provider.upper()}) unavailable. "
-                        "Running with fallback provider."
-                    )
                 if start_search_job(**_mission_kwargs(score_cached_only=False)):
                     st.session_state["search_errors"] = []
                     st.session_state["search_warnings"] = []
@@ -621,6 +757,16 @@ def main() -> None:
                 st.caption("Unlimited retrieval per language.")
             else:
                 st.caption(f"Capped at {patents_per_language} patents per language.")
+        st.checkbox(
+            "Discard low signal patents, including patents without scores.",
+            key="discard_low_signal",
+            help=(
+                "Counts are still shown on the Dashboard, but LOW-priority and unscored patents "
+                "are dropped from memory and excluded from Search Results and Detailed Analysis "
+                "(manually reviewed patents are always kept). Reload or re-run after unchecking "
+                "to bring them back."
+            ),
+        )
 
         st.markdown("---")
         st.markdown("### Model and thinking configuration")
@@ -722,7 +868,11 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
             if st.button("Clear search cache", width="stretch"):
                 removed = clear_search_cache()
                 st.success(f"Removed {removed} search cache file(s).")
-            if st.button("Bootstrap search cache", width="stretch"):
+            s_count, s_date = local_cache_summary("search")
+            if st.button(
+                format_bootstrap_button_label("Bootstrap search cache", s_count, s_date),
+                width="stretch",
+            ):
                 st.session_state["cache_seed_confirm"] = "search"
                 st.rerun()
         with cc2:
@@ -739,7 +889,11 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
             if st.button("Clear scoring cache", width="stretch"):
                 removed = clear_scoring_cache()
                 st.success(f"Cleared {removed} scoring cache entry/entries.")
-            if st.button("Bootstrap scoring cache", width="stretch"):
+            sc_count, sc_date = local_cache_summary("scoring")
+            if st.button(
+                format_bootstrap_button_label("Bootstrap scoring cache", sc_count, sc_date),
+                width="stretch",
+            ):
                 st.session_state["cache_seed_confirm"] = "scoring"
                 st.rerun()
         with cc3:
@@ -756,6 +910,13 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
             if st.button("Clear translation cache", width="stretch"):
                 removed = clear_translation_cache()
                 st.success(f"Cleared {removed} translation cache entry/entries.")
+            tr_count, tr_date = local_cache_summary("translation")
+            if st.button(
+                format_bootstrap_button_label("Bootstrap translation cache", tr_count, tr_date),
+                width="stretch",
+            ):
+                st.session_state["cache_seed_confirm"] = "translation"
+                st.rerun()
 
         st.markdown("---")
         with st.expander("Search diagnostics", expanded=False):

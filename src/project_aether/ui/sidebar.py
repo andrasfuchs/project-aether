@@ -49,10 +49,9 @@ def render_sidebar(language_map, jurisdiction_map=None):
 
         st.markdown('<div class="aether-sidebar-title">Query builder</div>', unsafe_allow_html=True)
 
-        if "selected_languages" not in st.session_state:
-            st.session_state.selected_languages = ["English"]
-
         language_options = list(language_map.keys())
+        if "selected_languages" not in st.session_state:
+            st.session_state.selected_languages = list(language_options)
         selected_language_names = st.multiselect(
             "Query languages",
             options=language_options,

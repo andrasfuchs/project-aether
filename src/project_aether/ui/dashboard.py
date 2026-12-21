@@ -175,7 +175,15 @@ def render_dashboard_progress(event) -> None:
 
     dimmed = 0 < event.progress_percent < 100
     high_label, medium_label, low_label = signal_card_labels()
-    st.markdown(f"### {html.escape(event.status_text)}")
+    spinner_html = (
+        '<span class="aether-inline-spinner" aria-hidden="true"></span>'
+        if dimmed
+        else ""
+    )
+    st.markdown(
+        f'<h3 class="aether-progress-heading">{spinner_html}{html.escape(event.status_text)}</h3>',
+        unsafe_allow_html=True,
+    )
 
     if dimmed:
         st.progress(event.progress_percent / 100.0, text=f"Progress: {event.progress_percent}%")
