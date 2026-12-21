@@ -32,9 +32,510 @@
   "history": [
     {
       "id": "1bf50eddcba1",
-      "last_used": "2026-12-10T21:16:20.694493+00:00"
+      "last_used": "2026-12-21T22:05:17.132574+00:00"
     }
   ],
-  "translations": {},
-  "updated_at": "2026-12-10T21:16:20.694493+00:00"
+  "translations": {
+    "1bf50eddcba1": {
+      "German": {
+        "language": "German",
+        "include": [
+          [
+            "Funke",
+            "Funkenbildung",
+            "elektrische Entladung"
+          ],
+          [
+            "Wasserdampf",
+            "Dampf",
+            "Wasserstoffmedium",
+            "wasserstoffhaltiges Medium",
+            "Wasserstoffumgebung",
+            "Wasserstoffisotop",
+            "Wasserstoffisotope"
+          ]
+        ],
+        "exclude": [
+          "Zündkerze",
+          "Zündanlage",
+          "Automobil",
+          "Kraftfahrzeug"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T12:37:34.484373+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Chinese": {
+        "language": "Chinese",
+        "include": [
+          [
+            "电火花",
+            "火花放电",
+            "放电"
+          ],
+          [
+            "水蒸汽",
+            "水蒸气",
+            "氢介质",
+            "含氢介质",
+            "氢环境",
+            "氢同位素"
+          ]
+        ],
+        "exclude": [
+          "火花塞",
+          "点火系统",
+          "汽车",
+          "机动车"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T12:57:03.627144+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Japanese": {
+        "language": "Japanese",
+        "include": [
+          [
+            "火花",
+            "スパーク",
+            "放電"
+          ],
+          [
+            "蒸気",
+            "水蒸気",
+            "水素媒体",
+            "水素含有媒体",
+            "水素環境",
+            "水素同位体",
+            "水素同位元素"
+          ]
+        ],
+        "exclude": [
+          "点火プラグ",
+          "点火装置",
+          "自動車",
+          "車両"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T12:58:44.234043+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Korean": {
+        "language": "Korean",
+        "include": [
+          [
+            "스파크",
+            "스파크 발생",
+            "전기 방전"
+          ],
+          [
+            "스팀",
+            "수증기",
+            "수소 매질",
+            "수소 함유 매질",
+            "수소 분위기",
+            "수소 동위원소",
+            "수소 동위원소들"
+          ]
+        ],
+        "exclude": [
+          "점화 플러그",
+          "점화 시스템",
+          "자동차",
+          "차량"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:33:49.756711+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "French": {
+        "language": "French",
+        "include": [
+          [
+            "étincelle",
+            "étincelage",
+            "décharge électrique"
+          ],
+          [
+            "vapeur d'eau",
+            "milieu d'hydrogène",
+            "milieu hydrogéné",
+            "environnement d'hydrogène",
+            "isotope d'hydrogène",
+            "isotopes d'hydrogène"
+          ]
+        ],
+        "exclude": [
+          "bougie d'allumage",
+          "système d'allumage",
+          "automobile",
+          "véhicule à moteur"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:34:41.489657+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Russian": {
+        "language": "Russian",
+        "include": [
+          [
+            "искра",
+            "искрение",
+            "электрический разряд"
+          ],
+          [
+            "водяной пар",
+            "пары воды",
+            "водородная среда",
+            "водородсодержащая среда",
+            "водородная атмосфера",
+            "изотоп водорода",
+            "изотопы водорода"
+          ]
+        ],
+        "exclude": [
+          "свеча зажигания",
+          "система зажигания",
+          "автомобиль",
+          "транспортное средство"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:36:49.803320+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Spanish": {
+        "language": "Spanish",
+        "include": [
+          [
+            "chispa",
+            "chispeo",
+            "descarga eléctrica"
+          ],
+          [
+            "vapor de agua",
+            "medio de hidrógeno",
+            "medio hidrogenado",
+            "entorno de hidrógeno",
+            "isótopo de hidrógeno",
+            "isótopos de hidrógeno"
+          ]
+        ],
+        "exclude": [
+          "bujía",
+          "sistema de encendido",
+          "automóvil",
+          "vehículo de motor"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:37:15.218592+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Portuguese": {
+        "language": "Portuguese",
+        "include": [
+          [
+            "centelha",
+            "centelhamento",
+            "descarga elétrica"
+          ],
+          [
+            "vapor de água",
+            "meio de hidrogênio",
+            "meio hidrogenado",
+            "ambiente de hidrogênio",
+            "isótopo de hidrogênio",
+            "isótopos de hidrogênio"
+          ]
+        ],
+        "exclude": [
+          "vela de ignição",
+          "sistema de ignição",
+          "automóvel",
+          "veículo automotor"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:37:39.702762+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Italian": {
+        "language": "Italian",
+        "include": [
+          [
+            "scintilla",
+            "scintillamento",
+            "scarica elettrica"
+          ],
+          [
+            "vapore d'acqua",
+            "vapore acqueo",
+            "mezzo a idrogeno",
+            "mezzo idrogenato",
+            "ambiente di idrogeno",
+            "isotopo dell'idrogeno",
+            "isotopi dell'idrogeno"
+          ]
+        ],
+        "exclude": [
+          "candela di accensione",
+          "sistema di accensione",
+          "automobile",
+          "veicolo a motore"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:38:00.213958+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Swedish": {
+        "language": "Swedish",
+        "include": [
+          [
+            "gnista",
+            "gnistbildning",
+            "elektrisk urladdning"
+          ],
+          [
+            "ånga",
+            "vattenånga",
+            "vätemedium",
+            "vätehaltigt medium",
+            "vätemiljö",
+            "väteisotop",
+            "väteisotoper"
+          ]
+        ],
+        "exclude": [
+          "tändstift",
+          "tändsystem",
+          "bil",
+          "motorfordon"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:38:13.914187+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Norwegian": {
+        "language": "Norwegian",
+        "include": [
+          [
+            "gnist",
+            "gnistdannelse",
+            "elektrisk utladning"
+          ],
+          [
+            "vanndamp",
+            "damp",
+            "hydrogenmedium",
+            "hydrogenholdig medium",
+            "hydrogenmiljø",
+            "hydrogenisotop",
+            "hydrogenisotoper"
+          ]
+        ],
+        "exclude": [
+          "tennplugg",
+          "tenningssystem",
+          "bil",
+          "motorkjøretøy"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:38:27.700327+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Finnish": {
+        "language": "Finnish",
+        "include": [
+          [
+            "kipinä",
+            "kipinöinti",
+            "sähköpurkaus"
+          ],
+          [
+            "vesihöyry",
+            "vetyväliaine",
+            "vetypitoinen väliaine",
+            "vety-ympäristö",
+            "vetyisotooppi",
+            "vetyisotoopit"
+          ]
+        ],
+        "exclude": [
+          "sytytystulppa",
+          "sytytysjärjestelmä",
+          "auto",
+          "moottoriajoneuvo"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:38:43.796226+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Polish": {
+        "language": "Polish",
+        "include": [
+          [
+            "iskra",
+            "iskrzenie",
+            "wyładowanie elektryczne"
+          ],
+          [
+            "para wodna",
+            "ośrodek wodorowy",
+            "ośrodek zawierający wodór",
+            "środowisko wodorowe",
+            "izotop wodoru",
+            "izotopy wodoru"
+          ]
+        ],
+        "exclude": [
+          "świeca zapłonowa",
+          "układ zapłonowy",
+          "samochód",
+          "pojazd silnikowy"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:38:58.545467+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Romanian": {
+        "language": "Romanian",
+        "include": [
+          [
+            "scânteie",
+            "scânteiere",
+            "descărcare electrică"
+          ],
+          [
+            "abur",
+            "vapori de apă",
+            "mediu de hidrogen",
+            "mediu hidrogenat",
+            "atmosferă de hidrogen",
+            "izotop de hidrogen",
+            "izotopi de hidrogen"
+          ]
+        ],
+        "exclude": [
+          "bujie",
+          "sistem de aprindere",
+          "automobil",
+          "autovehicul"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:39:13.832952+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Czech": {
+        "language": "Czech",
+        "include": [
+          [
+            "jiskra",
+            "jiskření",
+            "elektrický výboj"
+          ],
+          [
+            "vodní pára",
+            "vodní páry",
+            "vodíkové médium",
+            "vodíkaté médium",
+            "vodíkové prostředí",
+            "izotop vodíku",
+            "izotopy vodíku"
+          ]
+        ],
+        "exclude": [
+          "zapalovací svíčka",
+          "zapalovací systém",
+          "automobil",
+          "motorové vozidlo"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:39:35.169834+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Dutch": {
+        "language": "Dutch",
+        "include": [
+          [
+            "vonk",
+            "vonkvorming",
+            "elektrische ontlading"
+          ],
+          [
+            "stoom",
+            "waterdamp",
+            "waterstofmedium",
+            "waterstofhoudend medium",
+            "waterstofomgeving",
+            "waterstofisotoop",
+            "waterstofisotopen"
+          ]
+        ],
+        "exclude": [
+          "bougie",
+          "ontstekingssysteem",
+          "automobiel",
+          "motorvoertuig"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:39:48.124023+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Arabic": {
+        "language": "Arabic",
+        "include": [
+          [
+            "شرارة",
+            "توليد شرارة",
+            "تفريغ كهربائي"
+          ],
+          [
+            "بخار الماء",
+            "بخار مائي",
+            "وسط من الهيدروجين",
+            "وسط هيدروجيني",
+            "بيئة هيدروجينية",
+            "نظير الهيدروجين",
+            "نظائر الهيدروجين"
+          ]
+        ],
+        "exclude": [
+          "شمعة إشعال",
+          "نظام إشعال",
+          "سيارة",
+          "مركبة آلية"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:40:03.498563+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Hungarian": {
+        "language": "Hungarian",
+        "include": [
+          [
+            "szikra",
+            "szikrázás",
+            "elektromos kisülés"
+          ],
+          [
+            "vízgőz",
+            "vízpára",
+            "hidrogénközeg",
+            "hidrogéntartalmú közeg",
+            "hidrogénkörnyezet",
+            "hidrogénizotóp",
+            "hidrogénizotópok"
+          ]
+        ],
+        "exclude": [
+          "gyújtógyertya",
+          "gyújtásrendszer",
+          "gépkocsi",
+          "gépjármű"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-21T14:40:17.328813+00:00",
+        "model": "gemini-4-hydrogen"
+      }
+    }
+  },
+  "updated_at": "2026-12-21T22:05:17.134587+00:00"
 }
