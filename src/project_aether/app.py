@@ -35,6 +35,7 @@ from project_aether.core.scoring_cache import (
     get_scoring_cache_stats,
 )
 from project_aether.core.search_cache import (
+    clear_active_search,
     clear_search_cache,
     get_search_cache_stats,
     load_slim_patents,
@@ -521,6 +522,8 @@ def _download_cache_seed(seeds: list) -> None:
         return
     unit = "file" if total_files == 1 else "files"
     progress.progress(1.0, text=f"Downloaded {total_files} cache {unit}.")
+    if any(seed.relative_path.startswith("search_cache/") for seed in seeds):
+        clear_active_search()
     st.session_state.pop("_startup_cache_loaded", None)
     st.session_state.pop("dashboard", None)
     st.session_state.pop("assessments", None)
@@ -675,7 +678,7 @@ def main() -> None:
                 st.session_state.get("search_paused")
                 and not dashboard_state
                 and st.button("Browse scored patents")
-                and start_search_job(**_mission_kwargs(score_cached_only=True))
+                and start_search_job(**_mission_kwargs(score_cached_only=True, use_interrupted=False))
             ):
                 st.session_state["search_errors"] = []
                 st.session_state["search_warnings"] = []
