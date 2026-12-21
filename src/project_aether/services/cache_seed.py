@@ -5,17 +5,31 @@ Reviewer grades live in the database and are never part of this download.
 
 from __future__ import annotations
 
+import html
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 
 from project_aether.core.config import get_config
 
+SHARED_FOLDER_ID = "1_zq0XgHc6s7zfMlyJFw_0qHBNAkzeudt"
 _SCORING_FILE_ID = "1VfsKuPKuUrT-mbjCd-6FYblv3qRz5DSd"
 _SEARCH_FILE_ID = "16CJm6EFQepnxFiB1nqzjwaiXIHk-lAT6"
+
+
+@dataclass(frozen=True)
+class DriveEntry:
+    """One file or subfolder inside a public Google Drive folder."""
+
+    file_id: str
+    name: str
+    is_folder: bool
+    modified_date: str = ""
 
 
 @dataclass(frozen=True)
@@ -26,6 +40,7 @@ class CacheSeed:
     relative_path: str
     label: str
     min_bytes: int
+    modified_date: str = ""
 
     def path(self, data_dir: Path | None = None) -> Path:
         root = data_dir if data_dir is not None else get_config().database_path.parent
@@ -51,6 +66,196 @@ CACHE_SEEDS: tuple[CacheSeed, ...] = (
         min_bytes=300_000_000,
     ),
 )
+
+
+def _parse_drive_modified_date(raw: str, *, today: datetime | None = None) -> str:
+    """Normalize Google Drive's `embeddedfolderview` date label to `YYYY-MM-DD`."""
+    text = html.unescape(raw).strip()
+    if not text:
+        return ""
+    now = today or datetime.now(UTC)
+    if re.match(r"^\d{1,2}:\d{2}\s*(AM|PM)?$", text, re.IGNORECASE):
+        return now.strftime("%Y-%m-%d")
+    for fmt in ("%b %d, %Y", "%B %d, %Y"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    for fmt in ("%b %d", "%B %d"):
+        try:
+            parsed = datetime.strptime(f"{text} {now.year}", f"{fmt} %Y").replace(tzinfo=UTC)
+            if parsed.date() > now.date():
+                parsed = parsed.replace(year=now.year - 1)
+            return parsed.strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return text
+
+
+def list_drive_folder(
+    folder_id: str,
+    *,
+    client: httpx.Client | None = None,
+) -> list[DriveEntry]:
+    """List files and subfolders in a publicly shared Google Drive folder."""
+    url = f"https://drive.google.com/embeddedfolderview?id={folder_id}#list"
+    own_client = client is None
+    http = client or httpx.Client(follow_redirects=True, timeout=30.0)
+    try:
+        response = http.get(url)
+        response.raise_for_status()
+        body = response.text
+    finally:
+        if own_client:
+            http.close()
+
+    entries: list[DriveEntry] = []
+    for match in re.finditer(r'id="entry-([^"]+)"(.*?)(?=id="entry-|</body>)', body, re.DOTALL):
+        file_id = match.group(1)
+        block = match.group(2)
+        title_m = re.search(r'class="flip-entry-title">([^<]+)<', block)
+        date_m = re.search(r'class="flip-entry-last-modified">\s*<div>([^<]*)</div>', block)
+        href_m = re.search(r'href="([^"]+)"', block)
+        if not title_m:
+            continue
+        name = html.unescape(title_m.group(1)).strip()
+        href = href_m.group(1) if href_m else ""
+        is_folder = "/folders/" in href
+        modified_date = _parse_drive_modified_date(date_m.group(1)) if date_m else ""
+        entries.append(
+            DriveEntry(
+                file_id=file_id,
+                name=name,
+                is_folder=is_folder,
+                modified_date=modified_date,
+            )
+        )
+    return entries
+
+
+def discover_cache_seeds(
+    kind: str,
+    *,
+    folder_id: str = SHARED_FOLDER_ID,
+    client: httpx.Client | None = None,
+) -> list[CacheSeed]:
+    """Discover shared cache files from the public Google Drive folder.
+
+    Expected layout: `<root>/data/scoring_cache.jsonl` and `<root>/data/search_cache/*.json`.
+    """
+    own_client = client is None
+    http = client or httpx.Client(follow_redirects=True, timeout=30.0)
+    try:
+        root_entries = list_drive_folder(folder_id, client=http)
+        data_folder = next(
+            (e for e in root_entries if e.is_folder and e.name.lower() == "data"),
+            None,
+        )
+        if data_folder is None:
+            raise RuntimeError("Could not find the 'data' folder inside the shared Google Drive folder.")
+        data_entries = list_drive_folder(data_folder.file_id, client=http)
+
+        if kind == "search":
+            search_folder = next(
+                (e for e in data_entries if e.is_folder and e.name.lower() == "search_cache"),
+                None,
+            )
+            if search_folder is None:
+                raise RuntimeError("Could not find 'data/search_cache' in the shared Google Drive folder.")
+            search_entries = list_drive_folder(search_folder.file_id, client=http)
+            seeds = [
+                CacheSeed(
+                    file_id=entry.file_id,
+                    relative_path=f"search_cache/{entry.name}",
+                    label=entry.name,
+                    min_bytes=1,
+                    modified_date=entry.modified_date,
+                )
+                for entry in search_entries
+                if not entry.is_folder and entry.name.lower().endswith(".json")
+            ]
+            if not seeds:
+                raise RuntimeError("No .json files found in 'data/search_cache' on Google Drive.")
+            return sorted(seeds, key=lambda s: s.relative_path)
+
+        if kind == "translation":
+            trans_entry = next(
+                (e for e in data_entries if not e.is_folder and e.name == "translation_cache.jsonl"),
+                None,
+            )
+            if trans_entry is None:
+                raise RuntimeError(
+                    "Could not find 'data/translation_cache.jsonl' in the shared Google Drive folder."
+                )
+            return [
+                CacheSeed(
+                    file_id=trans_entry.file_id,
+                    relative_path="translation_cache.jsonl",
+                    label="Translations",
+                    min_bytes=1,
+                    modified_date=trans_entry.modified_date,
+                )
+            ]
+
+        score_entry = next(
+            (e for e in data_entries if not e.is_folder and e.name == "scoring_cache.jsonl"),
+            None,
+        )
+        if score_entry is None:
+            raise RuntimeError("Could not find 'data/scoring_cache.jsonl' in the shared Google Drive folder.")
+        return [
+            CacheSeed(
+                file_id=score_entry.file_id,
+                relative_path="scoring_cache.jsonl",
+                label="Gemini scores",
+                min_bytes=1,
+                modified_date=score_entry.modified_date,
+            )
+        ]
+    finally:
+        if own_client:
+            http.close()
+
+
+def latest_modified_date(seeds: list[CacheSeed]) -> str | None:
+    """Return the newest YYYY-MM-DD date across a list of seeds, if known."""
+    dates = [s.modified_date for s in seeds if re.match(r"^\d{4}-\d{2}-\d{2}$", s.modified_date)]
+    return max(dates) if dates else None
+
+
+def local_cache_summary(kind: str, *, data_dir: Path | None = None) -> tuple[int, str | None]:
+    """Return `(file_count, latest_yyyy_mm_dd)` for the local cache files."""
+    root = data_dir if data_dir is not None else get_config().database_path.parent
+    if kind == "search":
+        search_dir = root / "search_cache"
+        if not search_dir.exists():
+            return 0, None
+        files = [
+            p
+            for p in search_dir.glob("*.json")
+            if p.is_file()
+            and ".partial." not in p.name
+            and p.name != "active_search.json"
+        ]
+    elif kind == "translation":
+        target = root / "translation_cache.jsonl"
+        files = [target] if target.is_file() else []
+    else:
+        target = root / "scoring_cache.jsonl"
+        files = [target] if target.is_file() else []
+    if not files:
+        return 0, None
+    latest_mtime = max(p.stat().st_mtime for p in files)
+    latest_date = datetime.fromtimestamp(latest_mtime).strftime("%Y-%m-%d")
+    return len(files), latest_date
+
+
+def format_bootstrap_button_label(base: str, count: int, latest_date: str | None) -> str:
+    """Format a bootstrap button label with file count and YYYY-MM-DD modified date on a new line."""
+    unit = "file" if count == 1 else "files"
+    if latest_date:
+        return f"{base}\n({count} {unit}, {latest_date})"
+    return f"{base}\n({count} {unit})"
 
 
 def drive_download_url(file_id: str) -> str:
