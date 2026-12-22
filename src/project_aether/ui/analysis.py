@@ -596,6 +596,18 @@ def render_deep_dive(assessment) -> None:
                         brief_md,
                         model=brief_model,
                     )
+                    from project_aether.core.translation_service import (
+                        get_translation_cache_path,
+                    )
+                    from project_aether.services.cache_seed import schedule_drive_upload
+
+                    tr_path = get_translation_cache_path()
+                    if tr_path.is_file():
+                        schedule_drive_upload(
+                            "translation_cache.jsonl",
+                            tr_path.read_bytes(),
+                            mime_type="application/x-ndjson",
+                        )
                     st.rerun()
                 except Exception as exc:
                     st.error(f"Brief generation failed: {exc}")

@@ -162,6 +162,7 @@ def discover_all_drive_seeds(
             "scoring": [],
             "translation": [],
             "reviews": [],
+            "pdfs": [],
         }
 
         search_folder = next(
@@ -181,6 +182,27 @@ def discover_all_drive_seeds(
                     )
                     for entry in search_entries
                     if not entry.is_folder and entry.name.lower().endswith(".json")
+                ),
+                key=lambda s: s.relative_path,
+            )
+
+        pdf_folder = next(
+            (e for e in data_entries if e.is_folder and e.name.lower() == "patent_pdfs"),
+            None,
+        )
+        if pdf_folder is not None:
+            pdf_entries = list_drive_folder(pdf_folder.file_id, client=http)
+            groups["pdfs"] = sorted(
+                (
+                    CacheSeed(
+                        file_id=entry.file_id,
+                        relative_path=f"patent_pdfs/{entry.name}",
+                        label=entry.name,
+                        min_bytes=1,
+                        modified_date=entry.modified_date,
+                    )
+                    for entry in pdf_entries
+                    if not entry.is_folder and entry.name.lower().endswith(".pdf")
                 ),
                 key=lambda s: s.relative_path,
             )
@@ -223,7 +245,7 @@ def discover_cache_seeds(
     """
     groups = discover_all_drive_seeds(folder_id=folder_id, client=client)
     seeds = groups.get(kind, [])
-    if kind == "reviews":
+    if kind in ("reviews", "pdfs"):
         return seeds
     if not seeds:
         expected = {
@@ -247,15 +269,18 @@ def _load_service_account_info(raw: str) -> dict | None:
     return None
 
 
-def upload_reviews_to_drive(
-    reviews_json: str,
+def upload_file_to_drive(
+    filename: str,
+    content_bytes: bytes,
     *,
+    subfolder: str | None = None,
+    mime_type: str = "application/octet-stream",
     folder_id: str = SHARED_FOLDER_ID,
     client: httpx.Client | None = None,
 ) -> bool:
-    """Upload `aether_reviews.json` into `<SHARED_FOLDER_ID>/data/` using a service account.
+    """Upload or update a file inside `<SHARED_FOLDER_ID>/data/[subfolder]/`.
 
-    Returns True when uploaded, False when no service account is configured.
+    Requires `GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON`. Returns False cleanly when unconfigured.
     """
     raw_sa = get_config().google_drive_service_account_json
     if not raw_sa:
@@ -274,16 +299,13 @@ def upload_reviews_to_drive(
     creds.refresh(Request())
     headers = {"Authorization": f"Bearer {creds.token}"}
 
-    own_client = client is None
-    http = client or httpx.Client(follow_redirects=True, timeout=30.0)
-    try:
-        # Locate `<root>/data` folder id.
-        data_folder_resp = http.get(
+    def _find_folder(http_client: httpx.Client, parent_id: str, name: str) -> str | None:
+        resp = http_client.get(
             "https://www.googleapis.com/drive/v3/files",
             headers=headers,
             params={
                 "q": (
-                    f"'{folder_id}' in parents and name = 'data' "
+                    f"'{parent_id}' in parents and name = '{name}' "
                     "and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
                 ),
                 "fields": "files(id,name)",
@@ -291,20 +313,45 @@ def upload_reviews_to_drive(
                 "includeItemsFromAllDrives": "true",
             },
         )
-        data_folder_resp.raise_for_status()
-        data_files = data_folder_resp.json().get("files") or []
-        if not data_files:
+        resp.raise_for_status()
+        files = resp.json().get("files") or []
+        return files[0]["id"] if files else None
+
+    def _create_folder(http_client: httpx.Client, parent_id: str, name: str) -> str:
+        resp = http_client.post(
+            "https://www.googleapis.com/drive/v3/files",
+            headers={**headers, "Content-Type": "application/json"},
+            params={"supportsAllDrives": "true"},
+            content=json.dumps(
+                {
+                    "name": name,
+                    "parents": [parent_id],
+                    "mimeType": "application/vnd.google-apps.folder",
+                }
+            ),
+        )
+        resp.raise_for_status()
+        return resp.json()["id"]
+
+    own_client = client is None
+    http = client or httpx.Client(follow_redirects=True, timeout=60.0)
+    try:
+        data_folder_id = _find_folder(http, folder_id, "data")
+        if not data_folder_id:
             logger.warning("Drive upload skipped: 'data' folder not found under %s", folder_id)
             return False
-        data_folder_id = data_files[0]["id"]
+        target_parent_id = data_folder_id
+        if subfolder:
+            target_parent_id = _find_folder(http, data_folder_id, subfolder) or _create_folder(
+                http, data_folder_id, subfolder
+            )
 
-        # Check if `aether_reviews.json` already exists.
         existing_resp = http.get(
             "https://www.googleapis.com/drive/v3/files",
             headers=headers,
             params={
                 "q": (
-                    f"'{data_folder_id}' in parents and name = 'aether_reviews.json' "
+                    f"'{target_parent_id}' in parents and name = '{filename}' "
                     "and trashed = false"
                 ),
                 "fields": "files(id,name)",
@@ -314,35 +361,32 @@ def upload_reviews_to_drive(
         )
         existing_resp.raise_for_status()
         existing = existing_resp.json().get("files") or []
-        content_bytes = reviews_json.encode("utf-8")
 
         if existing:
             file_id = existing[0]["id"]
             resp = http.patch(
                 f"https://www.googleapis.com/upload/drive/v3/files/{file_id}",
-                headers={**headers, "Content-Type": "application/json"},
+                headers={**headers, "Content-Type": mime_type},
                 params={"uploadType": "media", "supportsAllDrives": "true"},
                 content=content_bytes,
             )
             resp.raise_for_status()
         else:
-            boundary = "aether_reviews_boundary"
+            boundary = "aether_drive_upload_boundary"
             meta = json.dumps(
                 {
-                    "name": "aether_reviews.json",
-                    "parents": [data_folder_id],
-                    "mimeType": "application/json",
+                    "name": filename,
+                    "parents": [target_parent_id],
+                    "mimeType": mime_type,
                 }
-            )
+            ).encode()
             body = (
                 f"--{boundary}\r\n"
                 "Content-Type: application/json; charset=UTF-8\r\n\r\n"
-                f"{meta}\r\n"
-                f"--{boundary}\r\n"
-                "Content-Type: application/json; charset=UTF-8\r\n\r\n"
-                f"{reviews_json}\r\n"
-                f"--{boundary}--\r\n"
-            ).encode()
+            ).encode() + meta + (
+                f"\r\n--{boundary}\r\n"
+                f"Content-Type: {mime_type}\r\n\r\n"
+            ).encode() + content_bytes + f"\r\n--{boundary}--\r\n".encode()
             resp = http.post(
                 "https://www.googleapis.com/upload/drive/v3/files",
                 headers={
@@ -353,14 +397,53 @@ def upload_reviews_to_drive(
                 content=body,
             )
             resp.raise_for_status()
-        logger.info("Uploaded aether_reviews.json (%d bytes) to Google Drive", len(content_bytes))
+        logger.info("Uploaded %s (%d bytes) to Google Drive", filename, len(content_bytes))
         return True
     except Exception as exc:
-        logger.warning("Could not upload reviews to Google Drive: %s", exc)
+        logger.warning("Could not upload %s to Google Drive: %s", filename, exc)
         return False
     finally:
         if own_client:
             http.close()
+
+
+def schedule_drive_upload(
+    filename: str,
+    content_bytes: bytes,
+    *,
+    subfolder: str | None = None,
+    mime_type: str = "application/octet-stream",
+) -> None:
+    """Fire-and-forget Drive upload when service account credentials are configured."""
+    if not get_config().google_drive_service_account_json:
+        return
+    import threading
+
+    def _run() -> None:
+        upload_file_to_drive(
+            filename,
+            content_bytes,
+            subfolder=subfolder,
+            mime_type=mime_type,
+        )
+
+    threading.Thread(target=_run, name=f"aether-upload-{filename}", daemon=True).start()
+
+
+def upload_reviews_to_drive(
+    reviews_json: str,
+    *,
+    folder_id: str = SHARED_FOLDER_ID,
+    client: httpx.Client | None = None,
+) -> bool:
+    """Upload `aether_reviews.json` into `<SHARED_FOLDER_ID>/data/` using a service account."""
+    return upload_file_to_drive(
+        "aether_reviews.json",
+        reviews_json.encode(),
+        mime_type="application/json",
+        folder_id=folder_id,
+        client=client,
+    )
 
 
 def latest_modified_date(seeds: list[CacheSeed]) -> str | None:
@@ -386,6 +469,9 @@ def local_cache_summary(kind: str, *, data_dir: Path | None = None) -> tuple[int
     elif kind == "translation":
         target = root / "translation_cache.jsonl"
         files = [target] if target.is_file() else []
+    elif kind == "pdfs":
+        pdf_dir = root / "patent_pdfs"
+        files = [p for p in pdf_dir.glob("*.pdf") if p.is_file()] if pdf_dir.is_dir() else []
     else:
         target = root / "scoring_cache.jsonl"
         files = [target] if target.is_file() else []

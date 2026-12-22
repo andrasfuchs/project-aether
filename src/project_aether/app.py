@@ -514,9 +514,10 @@ def _auto_bootstrap_if_missing() -> None:
     s_count, _ = local_cache_summary("search")
     sc_count, _ = local_cache_summary("scoring")
     tr_count, _ = local_cache_summary("translation")
+    pdf_count, _ = local_cache_summary("pdfs")
     has_reviews = bool(list_reviews())
 
-    if s_count > 0 and sc_count > 0 and tr_count > 0 and has_reviews:
+    if s_count > 0 and sc_count > 0 and tr_count > 0 and pdf_count > 0 and has_reviews:
         return
 
     try:
@@ -532,6 +533,8 @@ def _auto_bootstrap_if_missing() -> None:
         missing_seeds.extend(groups.get("scoring") or [])
     if tr_count == 0:
         missing_seeds.extend(groups.get("translation") or [])
+    if pdf_count == 0:
+        missing_seeds.extend(groups.get("pdfs") or [])
 
     if missing_seeds:
         _download_cache_seed(

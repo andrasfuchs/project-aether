@@ -41,6 +41,15 @@ def save_patent_pdf(record_id: str, pdf_bytes: bytes, pdf_dir: Path | None = Non
     path = get_patent_pdf_path(record_id, pdf_dir=pdf_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(pdf_bytes)
+    if pdf_dir is None:
+        from project_aether.services.cache_seed import schedule_drive_upload
+
+        schedule_drive_upload(
+            path.name,
+            pdf_bytes,
+            subfolder="patent_pdfs",
+            mime_type="application/pdf",
+        )
     return path
 
 
