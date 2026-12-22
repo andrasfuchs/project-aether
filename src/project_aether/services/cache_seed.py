@@ -6,6 +6,8 @@ Reviewer grades live in the database and are never part of this download.
 from __future__ import annotations
 
 import html
+import json
+import logging
 import os
 import re
 from collections.abc import Callable
@@ -16,6 +18,8 @@ from pathlib import Path
 import httpx
 
 from project_aether.core.config import get_config
+
+logger = logging.getLogger("ProjectAether.CacheSeed")
 
 SHARED_FOLDER_ID = "1_zq0XgHc6s7zfMlyJFw_0qHBNAkzeudt"
 _SCORING_FILE_ID = "1VfsKuPKuUrT-mbjCd-6FYblv3qRz5DSd"
@@ -133,16 +137,12 @@ def list_drive_folder(
     return entries
 
 
-def discover_cache_seeds(
-    kind: str,
+def discover_all_drive_seeds(
     *,
     folder_id: str = SHARED_FOLDER_ID,
     client: httpx.Client | None = None,
-) -> list[CacheSeed]:
-    """Discover shared cache files from the public Google Drive folder.
-
-    Expected layout: `<root>/data/scoring_cache.jsonl` and `<root>/data/search_cache/*.json`.
-    """
+) -> dict[str, list[CacheSeed]]:
+    """Discover all shared cache groups from the public Google Drive folder in one pass."""
     own_client = client is None
     http = client or httpx.Client(follow_redirects=True, timeout=30.0)
     try:
@@ -152,66 +152,212 @@ def discover_cache_seeds(
             None,
         )
         if data_folder is None:
-            raise RuntimeError("Could not find the 'data' folder inside the shared Google Drive folder.")
+            raise RuntimeError(
+                "Could not find the 'data' folder inside the shared Google Drive folder."
+            )
         data_entries = list_drive_folder(data_folder.file_id, client=http)
 
-        if kind == "search":
-            search_folder = next(
-                (e for e in data_entries if e.is_folder and e.name.lower() == "search_cache"),
-                None,
-            )
-            if search_folder is None:
-                raise RuntimeError("Could not find 'data/search_cache' in the shared Google Drive folder.")
-            search_entries = list_drive_folder(search_folder.file_id, client=http)
-            seeds = [
-                CacheSeed(
-                    file_id=entry.file_id,
-                    relative_path=f"search_cache/{entry.name}",
-                    label=entry.name,
-                    min_bytes=1,
-                    modified_date=entry.modified_date,
-                )
-                for entry in search_entries
-                if not entry.is_folder and entry.name.lower().endswith(".json")
-            ]
-            if not seeds:
-                raise RuntimeError("No .json files found in 'data/search_cache' on Google Drive.")
-            return sorted(seeds, key=lambda s: s.relative_path)
+        groups: dict[str, list[CacheSeed]] = {
+            "search": [],
+            "scoring": [],
+            "translation": [],
+            "reviews": [],
+        }
 
-        if kind == "translation":
-            trans_entry = next(
-                (e for e in data_entries if not e.is_folder and e.name == "translation_cache.jsonl"),
-                None,
-            )
-            if trans_entry is None:
-                raise RuntimeError(
-                    "Could not find 'data/translation_cache.jsonl' in the shared Google Drive folder."
-                )
-            return [
-                CacheSeed(
-                    file_id=trans_entry.file_id,
-                    relative_path="translation_cache.jsonl",
-                    label="Translations",
-                    min_bytes=1,
-                    modified_date=trans_entry.modified_date,
-                )
-            ]
-
-        score_entry = next(
-            (e for e in data_entries if not e.is_folder and e.name == "scoring_cache.jsonl"),
+        search_folder = next(
+            (e for e in data_entries if e.is_folder and e.name.lower() == "search_cache"),
             None,
         )
-        if score_entry is None:
-            raise RuntimeError("Could not find 'data/scoring_cache.jsonl' in the shared Google Drive folder.")
-        return [
-            CacheSeed(
-                file_id=score_entry.file_id,
-                relative_path="scoring_cache.jsonl",
-                label="Gemini scores",
-                min_bytes=1,
-                modified_date=score_entry.modified_date,
+        if search_folder is not None:
+            search_entries = list_drive_folder(search_folder.file_id, client=http)
+            groups["search"] = sorted(
+                (
+                    CacheSeed(
+                        file_id=entry.file_id,
+                        relative_path=f"search_cache/{entry.name}",
+                        label=entry.name,
+                        min_bytes=1,
+                        modified_date=entry.modified_date,
+                    )
+                    for entry in search_entries
+                    if not entry.is_folder and entry.name.lower().endswith(".json")
+                ),
+                key=lambda s: s.relative_path,
             )
-        ]
+
+        for kind, filename, label in (
+            ("scoring", "scoring_cache.jsonl", "Gemini scores"),
+            ("translation", "translation_cache.jsonl", "Translations"),
+            ("reviews", "aether_reviews.json", "Reviews"),
+        ):
+            match = next(
+                (e for e in data_entries if not e.is_folder and e.name == filename),
+                None,
+            )
+            if match is not None:
+                groups[kind] = [
+                    CacheSeed(
+                        file_id=match.file_id,
+                        relative_path=filename,
+                        label=label,
+                        min_bytes=1,
+                        modified_date=match.modified_date,
+                    )
+                ]
+        return groups
+    finally:
+        if own_client:
+            http.close()
+
+
+def discover_cache_seeds(
+    kind: str,
+    *,
+    folder_id: str = SHARED_FOLDER_ID,
+    client: httpx.Client | None = None,
+) -> list[CacheSeed]:
+    """Discover shared cache files from the public Google Drive folder.
+
+    Expected layout: `<root>/data/scoring_cache.jsonl`, `<root>/data/translation_cache.jsonl`,
+    `<root>/data/aether_reviews.json`, and `<root>/data/search_cache/*.json`.
+    """
+    groups = discover_all_drive_seeds(folder_id=folder_id, client=client)
+    seeds = groups.get(kind, [])
+    if kind == "reviews":
+        return seeds
+    if not seeds:
+        expected = {
+            "search": "data/search_cache/*.json",
+            "scoring": "data/scoring_cache.jsonl",
+            "translation": "data/translation_cache.jsonl",
+        }.get(kind, kind)
+        raise RuntimeError(f"Could not find '{expected}' in the shared Google Drive folder.")
+    return seeds
+
+
+def _load_service_account_info(raw: str) -> dict | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if text.startswith("{"):
+        return json.loads(text)
+    path = Path(text)
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return None
+
+
+def upload_reviews_to_drive(
+    reviews_json: str,
+    *,
+    folder_id: str = SHARED_FOLDER_ID,
+    client: httpx.Client | None = None,
+) -> bool:
+    """Upload `aether_reviews.json` into `<SHARED_FOLDER_ID>/data/` using a service account.
+
+    Returns True when uploaded, False when no service account is configured.
+    """
+    raw_sa = get_config().google_drive_service_account_json
+    if not raw_sa:
+        return False
+    sa_info = _load_service_account_info(raw_sa)
+    if not sa_info:
+        return False
+
+    from google.auth.transport.requests import Request
+    from google.oauth2 import service_account
+
+    creds = service_account.Credentials.from_service_account_info(
+        sa_info,
+        scopes=["https://www.googleapis.com/auth/drive"],
+    )
+    creds.refresh(Request())
+    headers = {"Authorization": f"Bearer {creds.token}"}
+
+    own_client = client is None
+    http = client or httpx.Client(follow_redirects=True, timeout=30.0)
+    try:
+        # Locate `<root>/data` folder id.
+        data_folder_resp = http.get(
+            "https://www.googleapis.com/drive/v3/files",
+            headers=headers,
+            params={
+                "q": (
+                    f"'{folder_id}' in parents and name = 'data' "
+                    "and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
+                ),
+                "fields": "files(id,name)",
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            },
+        )
+        data_folder_resp.raise_for_status()
+        data_files = data_folder_resp.json().get("files") or []
+        if not data_files:
+            logger.warning("Drive upload skipped: 'data' folder not found under %s", folder_id)
+            return False
+        data_folder_id = data_files[0]["id"]
+
+        # Check if `aether_reviews.json` already exists.
+        existing_resp = http.get(
+            "https://www.googleapis.com/drive/v3/files",
+            headers=headers,
+            params={
+                "q": (
+                    f"'{data_folder_id}' in parents and name = 'aether_reviews.json' "
+                    "and trashed = false"
+                ),
+                "fields": "files(id,name)",
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            },
+        )
+        existing_resp.raise_for_status()
+        existing = existing_resp.json().get("files") or []
+        content_bytes = reviews_json.encode("utf-8")
+
+        if existing:
+            file_id = existing[0]["id"]
+            resp = http.patch(
+                f"https://www.googleapis.com/upload/drive/v3/files/{file_id}",
+                headers={**headers, "Content-Type": "application/json"},
+                params={"uploadType": "media", "supportsAllDrives": "true"},
+                content=content_bytes,
+            )
+            resp.raise_for_status()
+        else:
+            boundary = "aether_reviews_boundary"
+            meta = json.dumps(
+                {
+                    "name": "aether_reviews.json",
+                    "parents": [data_folder_id],
+                    "mimeType": "application/json",
+                }
+            )
+            body = (
+                f"--{boundary}\r\n"
+                "Content-Type: application/json; charset=UTF-8\r\n\r\n"
+                f"{meta}\r\n"
+                f"--{boundary}\r\n"
+                "Content-Type: application/json; charset=UTF-8\r\n\r\n"
+                f"{reviews_json}\r\n"
+                f"--{boundary}--\r\n"
+            ).encode()
+            resp = http.post(
+                "https://www.googleapis.com/upload/drive/v3/files",
+                headers={
+                    **headers,
+                    "Content-Type": f"multipart/related; boundary={boundary}",
+                },
+                params={"uploadType": "multipart", "supportsAllDrives": "true"},
+                content=body,
+            )
+            resp.raise_for_status()
+        logger.info("Uploaded aether_reviews.json (%d bytes) to Google Drive", len(content_bytes))
+        return True
+    except Exception as exc:
+        logger.warning("Could not upload reviews to Google Drive: %s", exc)
+        return False
     finally:
         if own_client:
             http.close()

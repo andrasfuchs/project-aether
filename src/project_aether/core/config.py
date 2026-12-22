@@ -22,6 +22,9 @@ class AetherConfig(BaseSettings):
     google_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     serpapi_key: str = Field(default="", alias="SERPAPI_KEY")
+    google_drive_service_account_json: str = Field(
+        default="", alias="GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON"
+    )
 
     # === Patent Provider Configuration ===
     patent_provider: str = Field(default="lens", alias="PATENT_PROVIDER")

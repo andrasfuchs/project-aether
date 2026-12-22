@@ -125,7 +125,9 @@ def save_review(
         row = conn.execute(
             "SELECT * FROM patent_reviews WHERE record_id = ?", (rid,)
         ).fetchone()
-        return dict(row) if row else {}
+        result = dict(row) if row else {}
+    _schedule_drive_review_sync(db_path)
+    return result
 
 
 def get_review(record_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
@@ -185,6 +187,24 @@ def list_reviews(
         return [dict(row) for row in rows]
 
 
+def _schedule_drive_review_sync(db_path: Path | None) -> None:
+    """Sync saved reviews to Google Drive in the background when configured."""
+    if db_path is not None:
+        return
+    if not get_config().google_drive_service_account_json:
+        return
+    import threading
+
+    from project_aether.services.cache_seed import upload_reviews_to_drive
+
+    payload = export_reviews_json()
+
+    def _run() -> None:
+        upload_reviews_to_drive(payload)
+
+    threading.Thread(target=_run, name="aether-reviews-sync", daemon=True).start()
+
+
 def delete_review(record_id: str, db_path: Path | None = None) -> bool:
     rid = (record_id or "").strip()
     if not rid:
@@ -192,7 +212,10 @@ def delete_review(record_id: str, db_path: Path | None = None) -> bool:
     with _connect(db_path) as conn:
         cur = conn.execute("DELETE FROM patent_reviews WHERE record_id = ?", (rid,))
         conn.commit()
-        return cur.rowcount > 0
+        deleted = cur.rowcount > 0
+    if deleted:
+        _schedule_drive_review_sync(db_path)
+    return deleted
 
 
 def build_calibration_prompt_block(

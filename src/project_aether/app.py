@@ -29,7 +29,11 @@ from project_aether.core.llm_scoring import (
     typical_reevaluation_cost_usd,
 )
 from project_aether.core.log_stream import install_log_stream_handler
-from project_aether.core.reviews import build_calibration_prompt_block
+from project_aether.core.reviews import (
+    build_calibration_prompt_block,
+    import_reviews_json,
+    list_reviews,
+)
 from project_aether.core.scoring_cache import (
     clear_scoring_cache,
     get_scoring_cache_stats,
@@ -45,6 +49,7 @@ from project_aether.core.translation_service import (
     get_translation_cache_stats,
 )
 from project_aether.services.cache_seed import (
+    discover_all_drive_seeds,
     discover_cache_seeds,
     download_cache_seeds,
     format_bootstrap_button_label,
@@ -487,11 +492,80 @@ def _bootstrap_cache_dialog(kind: str) -> None:
         st.rerun()
 
 
-def _download_cache_seed(seeds: list) -> None:
+@st.cache_data(ttl=300, show_spinner=False)
+def _cached_drive_seed_groups() -> dict[str, list]:
+    """Fetch Google Drive bootstrap folder metadata, cached for 5 minutes."""
+    return discover_all_drive_seeds()
+
+
+def _drive_button_label(base: str, kind: str, groups: dict[str, list] | None) -> str:
+    if groups is None:
+        return f"{base}\n(Drive unavailable)"
+    seeds = groups.get(kind) or []
+    return format_bootstrap_button_label(base, len(seeds), latest_modified_date(seeds))
+
+
+def _auto_bootstrap_if_missing() -> None:
+    """Automatically download missing caches and reviews from Google Drive on startup."""
+    if st.session_state.get("_auto_bootstrap_attempted"):
+        return
+    st.session_state["_auto_bootstrap_attempted"] = True
+
+    s_count, _ = local_cache_summary("search")
+    sc_count, _ = local_cache_summary("scoring")
+    tr_count, _ = local_cache_summary("translation")
+    has_reviews = bool(list_reviews())
+
+    if s_count > 0 and sc_count > 0 and tr_count > 0 and has_reviews:
+        return
+
+    try:
+        groups = _cached_drive_seed_groups()
+    except Exception as exc:
+        logger.warning("Auto-bootstrap skipped: could not list Google Drive folder: %s", exc)
+        return
+
+    missing_seeds: list = []
+    if s_count == 0:
+        missing_seeds.extend(groups.get("search") or [])
+    if sc_count == 0:
+        missing_seeds.extend(groups.get("scoring") or [])
+    if tr_count == 0:
+        missing_seeds.extend(groups.get("translation") or [])
+
+    if missing_seeds:
+        _download_cache_seed(
+            missing_seeds,
+            header=f"Auto-bootstrapping {len(missing_seeds)} cache file(s) from Google Drive...",
+            rerun=False,
+        )
+
+    if not has_reviews:
+        review_seeds = groups.get("reviews") or []
+        if review_seeds:
+            try:
+                written = download_cache_seeds(review_seeds)
+                if written and written[0].is_file():
+                    raw_reviews = written[0].read_text(encoding="utf-8")
+                    imported = import_reviews_json(raw_reviews)
+                    logger.info("Auto-imported %d review(s) from Google Drive", imported)
+            except Exception as exc:
+                logger.warning("Could not auto-import reviews from Google Drive: %s", exc)
+
+
+def _download_cache_seed(
+    seeds: list,
+    *,
+    header: str | None = None,
+    rerun: bool = True,
+) -> None:
     if not seeds:
         return
     total_files = len(seeds)
-    progress = st.progress(0.0, text=f"Starting download of {total_files} file(s)...")
+    progress = st.progress(
+        0.0,
+        text=header or f"Starting download of {total_files} file(s)...",
+    )
     try:
         for idx, seed in enumerate(seeds, start=1):
 
@@ -528,7 +602,8 @@ def _download_cache_seed(seeds: list) -> None:
     st.session_state.pop("dashboard", None)
     st.session_state.pop("assessments", None)
     st.session_state["scoring_note"] = ""
-    st.rerun()
+    if rerun:
+        st.rerun()
 
 
 def main() -> None:
@@ -541,6 +616,8 @@ def main() -> None:
         _download_cache_seed(pending_seed)
     elif st.session_state.get("cache_seed_confirm"):
         _bootstrap_cache_dialog(str(st.session_state["cache_seed_confirm"]))
+    else:
+        _auto_bootstrap_if_missing()
 
     (
         config,
@@ -864,6 +941,10 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
         s_unit = "file" if s_stats["entries"] == 1 else "files"
         sc_unit = "entry" if sc_stats["entries"] == 1 else "entries"
         tr_unit = "entry" if tr_stats["entries"] == 1 else "entries"
+        try:
+            drive_groups: dict[str, list] | None = _cached_drive_seed_groups()
+        except Exception:
+            drive_groups = None
         cc1, cc2, cc3 = st.columns(3)
         with cc1:
             st.markdown(
@@ -879,9 +960,8 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
             if st.button("Clear search cache", width="stretch"):
                 removed = clear_search_cache()
                 st.success(f"Removed {removed} search cache file(s).")
-            s_count, s_date = local_cache_summary("search")
             if st.button(
-                format_bootstrap_button_label("Bootstrap search cache", s_count, s_date),
+                _drive_button_label("Bootstrap search cache", "search", drive_groups),
                 width="stretch",
             ):
                 st.session_state["cache_seed_confirm"] = "search"
@@ -900,9 +980,8 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
             if st.button("Clear scoring cache", width="stretch"):
                 removed = clear_scoring_cache()
                 st.success(f"Cleared {removed} scoring cache entry/entries.")
-            sc_count, sc_date = local_cache_summary("scoring")
             if st.button(
-                format_bootstrap_button_label("Bootstrap scoring cache", sc_count, sc_date),
+                _drive_button_label("Bootstrap scoring cache", "scoring", drive_groups),
                 width="stretch",
             ):
                 st.session_state["cache_seed_confirm"] = "scoring"
@@ -921,9 +1000,8 @@ For about 13,000 patents on `gemini-4-hydrogen`, a complete re-score is typicall
             if st.button("Clear translation cache", width="stretch"):
                 removed = clear_translation_cache()
                 st.success(f"Cleared {removed} translation cache entry/entries.")
-            tr_count, tr_date = local_cache_summary("translation")
             if st.button(
-                format_bootstrap_button_label("Bootstrap translation cache", tr_count, tr_date),
+                _drive_button_label("Bootstrap translation cache", "translation", drive_groups),
                 width="stretch",
             ):
                 st.session_state["cache_seed_confirm"] = "translation"
