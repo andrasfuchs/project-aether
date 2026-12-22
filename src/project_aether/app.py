@@ -337,7 +337,13 @@ def _render_reevaluate_panel() -> None:
     existing = list(st.session_state.get("assessments") or [])
     medium_floor = round(float(st.session_state.get("relevance_threshold", 40)))
     medium_floor = min(100, max(0, medium_floor))
-    if st.session_state.get("_reevaluate_range_anchor") != medium_floor:
+    current_range = st.session_state.get("reevaluate_score_range")
+    has_valid_range = (
+        isinstance(current_range, (tuple, list))
+        and len(current_range) == 2
+        and all(isinstance(v, (int, float)) for v in current_range)
+    )
+    if st.session_state.get("_reevaluate_range_anchor") != medium_floor or not has_valid_range:
         st.session_state["reevaluate_score_range"] = (max(0, medium_floor - 10), 100)
         st.session_state["_reevaluate_range_anchor"] = medium_floor
     score_min, score_max = st.slider(
@@ -404,10 +410,10 @@ def _apply_finished_search_job() -> bool:
         st.session_state["search_result_files"] = result.result_files
         st.session_state["search_diagnostics"] = result.search_diagnostics
         st.session_state["scoring_note"] = result.scoring_note or ""
-        if result.assessments:
+        if result.assessments or result.dashboard is not None:
             st.session_state["assessments"] = result.assessments
             st.session_state["dashboard"] = result.dashboard
-            if st.session_state.get("discard_low_signal", True) and not result.paused:
+            if result.assessments and st.session_state.get("discard_low_signal", True) and not result.paused:
                 save_startup_snapshot(
                     dashboard=result.dashboard,
                     assessments=result.assessments,
@@ -613,7 +619,13 @@ def main() -> None:
     _init_session_state()
     # Older sessions kept every patent, claims included, for the whole visit.
     st.session_state.pop("all_raw_results", None)
-    st.session_state["search_paused"] = load_interrupted_search() is not None
+    interrupted = load_interrupted_search()
+    if interrupted is not None:
+        int_inc, int_exc = get_active_english_keywords(interrupted.get("keyword_config") or {})
+        act_inc, act_exc = get_active_english_keywords(st.session_state.get("keyword_config") or {})
+        st.session_state["search_paused"] = (int_inc == act_inc and int_exc == act_exc)
+    else:
+        st.session_state["search_paused"] = False
     pending_seed = st.session_state.pop("cache_seed_run", None)
     if isinstance(pending_seed, list):
         _download_cache_seed(pending_seed)
@@ -693,8 +705,9 @@ def main() -> None:
 
     # --- DASHBOARD TAB ---
     with tab_dashboard:
+        pending_cached_load = bool(st.session_state.pop("_pending_cached_load", False))
         if (
-            not st.session_state.get("_startup_cache_loaded")
+            (pending_cached_load or not st.session_state.get("_startup_cache_loaded"))
             and not run_mission
             and not search_job_running()
             and not st.session_state.get("dashboard")
@@ -706,7 +719,7 @@ def main() -> None:
             s_count, _s_date = local_cache_summary("search")
             if inc_terms and s_count > 0:
                 snap = None
-                if st.session_state.get("discard_low_signal", True):
+                if not pending_cached_load and st.session_state.get("discard_low_signal", True):
                     snap = _cached_startup_snapshot(compute_cache_signature())
                 if snap is not None:
                     st.session_state["dashboard"] = snap["dashboard"]

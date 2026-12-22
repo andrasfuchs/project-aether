@@ -56,7 +56,6 @@ class AetherConfig(BaseSettings):
     # === Application Configuration ===
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     database_path: Path = Field(default=Path("./data/aether.db"), alias="DATABASE_PATH")
-    vector_db_path: Path = Field(default=Path("./data/vectors"), alias="VECTOR_DB_PATH")
     
     # === Search Configuration ===
     default_jurisdictions: str = Field(
@@ -129,7 +128,6 @@ class AetherConfig(BaseSettings):
     def ensure_data_directories(self):
         """Create data directories if they don't exist."""
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self.vector_db_path.mkdir(parents=True, exist_ok=True)
 
 
 # Singleton instance

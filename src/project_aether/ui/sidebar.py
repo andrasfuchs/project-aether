@@ -21,8 +21,20 @@ def load_keyword_set_callback(entry):
         st.session_state["keyword_config"].setdefault("English", {})["positive"] = entry.get("include", [])
         st.session_state["keyword_config"].setdefault("English", {})["negative"] = entry.get("exclude", [])
 
-    st.session_state["keyword_set_name"] = entry.get("label", "")
+    label = entry.get("label", "")
+    st.session_state["keyword_set_name"] = label
+    st.session_state["sidebar_set_label"] = label
     st.session_state["keyword_widget_version"] = st.session_state.get("keyword_widget_version", 0) + 1
+    on_keyword_name_change()
+    # Clear the previous keyword set's dashboard and trigger a cache-only reload for this set.
+    st.session_state.pop("dashboard", None)
+    st.session_state.pop("assessments", None)
+    st.session_state.pop("search_result_files", None)
+    st.session_state.pop("search_diagnostics", None)
+    st.session_state["scoring_note"] = ""
+    st.session_state["search_errors"] = []
+    st.session_state["search_warnings"] = []
+    st.session_state["_pending_cached_load"] = True
 
 
 def on_keyword_name_change():

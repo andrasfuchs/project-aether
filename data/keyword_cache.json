@@ -3,7 +3,7 @@
   "keyword_sets": {
     "1bf50eddcba1": {
       "id": "1bf50eddcba1",
-      "label": "Keresőszavak v2026-12-10a",
+      "label": "LENR v2026-12-10a",
       "include": [
         [
           "spark",
@@ -27,12 +27,203 @@
         "motor vehicle"
       ],
       "created_at": "2026-12-10T21:15:28.036511+00:00"
+    },
+    "19fb0eba46aa": {
+      "id": "19fb0eba46aa",
+      "label": "BBD - Wrist Wideband Bio-Potential",
+      "include": [
+        [
+          "biopotential",
+          "bio-potential",
+          "bioelectric potential",
+          "bioelectromagnetic",
+          "surface potential"
+        ],
+        [
+          "wrist",
+          "forearm",
+          "extremity",
+          "peripheral",
+          "wristband",
+          "wearable"
+        ],
+        [
+          "spectral analysis",
+          "frequency domain",
+          "wideband",
+          "broadband",
+          "FFT",
+          "power spectral density",
+          "kHz"
+        ],
+        [
+          "sleep",
+          "REM",
+          "meditation",
+          "mental state",
+          "lucid dream",
+          "autonomic"
+        ]
+      ],
+      "exclude": [
+        "implant",
+        "pacemaker",
+        "defibrillator",
+        "catheter",
+        "ablation",
+        "surgical"
+      ],
+      "created_at": "2026-12-22T12:39:20.658990+00:00"
+    },
+    "ecd42d025912": {
+      "id": "ecd42d025912",
+      "label": "BBD - Ambient EM Cancellation & Contact Impedance",
+      "include": [
+        [
+          "biopotential",
+          "bio-potential",
+          "bioelectric",
+          "EEG",
+          "ECG",
+          "electrophysiological"
+        ],
+        [
+          "ambient noise",
+          "environmental noise",
+          "ambient electromagnetic",
+          "reference antenna",
+          "reference electrode",
+          "auxiliary channel",
+          "power-line interference"
+        ],
+        [
+          "noise cancellation",
+          "interference cancellation",
+          "adaptive filter",
+          "subtraction",
+          "common-mode rejection",
+          "contact impedance",
+          "skin-electrode impedance"
+        ]
+      ],
+      "exclude": [
+        "implant",
+        "hearing aid",
+        "cochlear",
+        "pacemaker",
+        "defibrillator",
+        "MRI"
+      ],
+      "created_at": "2026-12-22T12:39:20.658990+00:00"
+    },
+    "78c4a514aea6": {
+      "id": "78c4a514aea6",
+      "label": "BBD - Lucid Dreaming, Hypnagogia & Closed-Loop Cueing",
+      "include": [
+        [
+          "lucid dream",
+          "lucid dreaming",
+          "hypnagogic",
+          "hypnagogia",
+          "sleep onset",
+          "wake-initiated",
+          "targeted lucidity reactivation"
+        ],
+        [
+          "EEG",
+          "electroencephalography",
+          "EOG",
+          "eye movement",
+          "alpha-theta",
+          "REM sleep",
+          "sleep stage"
+        ],
+        [
+          "closed-loop",
+          "sensory stimulation",
+          "auditory cue",
+          "acoustic stimulation",
+          "light cue",
+          "visual cue",
+          "biofeedback",
+          "neurofeedback"
+        ]
+      ],
+      "exclude": [
+        "sleep apnea",
+        "CPAP",
+        "ventilator",
+        "snoring",
+        "insomnia drug",
+        "pharmaceutical"
+      ],
+      "created_at": "2026-12-22T12:39:20.658990+00:00"
+    },
+    "153775b7a1e8": {
+      "id": "153775b7a1e8",
+      "label": "BBD - Wearable 4-Wire BIS & Biomarkers",
+      "include": [
+        [
+          "bioimpedance spectroscopy",
+          "bio-impedance spectroscopy",
+          "electrical impedance spectroscopy",
+          "Cole-Cole",
+          "phase angle",
+          "beta dispersion"
+        ],
+        [
+          "tetrapolar",
+          "four-electrode",
+          "four-wire",
+          "Kelvin sensing"
+        ],
+        [
+          "wearable",
+          "wrist",
+          "forearm",
+          "portable"
+        ],
+        [
+          "glucose",
+          "biomarker",
+          "hydration",
+          "stress",
+          "sleep",
+          "autonomic",
+          "metabolic"
+        ]
+      ],
+      "exclude": [
+        "implant",
+        "catheter",
+        "dialysis",
+        "tumor ablation",
+        "surgical",
+        "cancer therapy"
+      ],
+      "created_at": "2026-12-22T12:39:20.658990+00:00"
     }
   },
   "history": [
     {
       "id": "1bf50eddcba1",
-      "last_used": "2026-12-21T22:05:17.132574+00:00"
+      "last_used": "2026-12-22T14:34:23.980331+00:00"
+    },
+    {
+      "id": "19fb0eba46aa",
+      "last_used": "2026-12-22T14:15:56.492024+00:00"
+    },
+    {
+      "id": "ecd42d025912",
+      "last_used": "2026-12-22T13:35:12.842678+00:00"
+    },
+    {
+      "id": "78c4a514aea6",
+      "last_used": "2026-12-22T13:29:38.304911+00:00"
+    },
+    {
+      "id": "153775b7a1e8",
+      "last_used": "2026-12-22T13:27:19.183396+00:00"
     }
   ],
   "translations": {
@@ -535,7 +726,3234 @@
         "updated_at": "2026-12-21T14:40:17.328813+00:00",
         "model": "gemini-4-hydrogen"
       }
+    },
+    "153775b7a1e8": {
+      "German": {
+        "language": "German",
+        "include": [
+          [
+            "Bioimpedanzspektroskopie",
+            "Bio-Impedanzspektroskopie",
+            "elektrische Impedanzspektroskopie",
+            "Cole-Cole",
+            "Phasenwinkel",
+            "Beta-Dispersion"
+          ],
+          [
+            "tetrapolar",
+            "Vierelektroden",
+            "Vierleiter",
+            "Kelvin-Messung"
+          ],
+          [
+            "tragbar",
+            "Handgelenk",
+            "Unterarm",
+            "portabel"
+          ],
+          [
+            "Glukose",
+            "Biomarker",
+            "Hydratation",
+            "Stress",
+            "Schlaf",
+            "autonom",
+            "metabolisch"
+          ]
+        ],
+        "exclude": [
+          "Implantat",
+          "Katheter",
+          "Dialyse",
+          "Tumorablation",
+          "chirurgisch",
+          "Krebstherapie"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:03.343766+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Chinese": {
+        "language": "Chinese",
+        "include": [
+          [
+            "生物阻抗谱",
+            "生物电阻抗谱",
+            "电阻抗谱",
+            "Cole-Cole",
+            "相位角",
+            "β色散"
+          ],
+          [
+            "四极",
+            "四电极",
+            "四线",
+            "开尔文检测"
+          ],
+          [
+            "可穿戴",
+            "腕部",
+            "前臂",
+            "便携式"
+          ],
+          [
+            "葡萄糖",
+            "生物标志物",
+            "水合",
+            "应激",
+            "睡眠",
+            "自主神经",
+            "代谢"
+          ]
+        ],
+        "exclude": [
+          "植入物",
+          "导管",
+          "透析",
+          "肿瘤消融",
+          "外科手术",
+          "癌症治疗"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:07.796940+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Japanese": {
+        "language": "Japanese",
+        "include": [
+          [
+            "生体インピーダンス分光法",
+            "生体インピーダンススペクトロスコピー",
+            "電気インピーダンス分光法",
+            "コール・コール",
+            "位相角",
+            "β分散"
+          ],
+          [
+            "四極",
+            "四電極",
+            "4線式",
+            "ケルビンセンシング"
+          ],
+          [
+            "ウェアラブル",
+            "手首",
+            "前腕",
+            "携帯型"
+          ],
+          [
+            "グルコース",
+            "バイオマーカー",
+            "体水分",
+            "ストレス",
+            "睡眠",
+            "自律神経",
+            "代謝"
+          ]
+        ],
+        "exclude": [
+          "インプラント",
+          "カテーテル",
+          "透析",
+          "腫瘍アブレーション",
+          "外科的",
+          "がん治療"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:13.795551+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Korean": {
+        "language": "Korean",
+        "include": [
+          [
+            "생체 임피던스 분광법",
+            "바이오임피던스 분광법",
+            "전기 임피던스 분광법",
+            "콜-콜",
+            "위상각",
+            "베타 분산"
+          ],
+          [
+            "4극",
+            "4전극",
+            "4선식",
+            "켈빈 센싱"
+          ],
+          [
+            "웨어러블",
+            "손목",
+            "전완",
+            "휴대용"
+          ],
+          [
+            "포도당",
+            "바이오마커",
+            "수화",
+            "스트레스",
+            "수면",
+            "자율신경",
+            "대사"
+          ]
+        ],
+        "exclude": [
+          "임플란트",
+          "카테터",
+          "투석",
+          "종양 절제",
+          "수술용",
+          "암 치료"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:20.765515+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "French": {
+        "language": "French",
+        "include": [
+          [
+            "spectroscopie de bioimpédance",
+            "spectroscopie de bio-impédance",
+            "spectroscopie d'impédance électrique",
+            "Cole-Cole",
+            "angle de phase",
+            "dispersion bêta"
+          ],
+          [
+            "tétrapolaire",
+            "quatre électrodes",
+            "quatre fils",
+            "mesure Kelvin"
+          ],
+          [
+            "à porter sur soi",
+            "poignet",
+            "avant-bras",
+            "portable"
+          ],
+          [
+            "glucose",
+            "biomarqueur",
+            "hydratation",
+            "stress",
+            "sommeil",
+            "autonome",
+            "métabolique"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "cathéter",
+          "dialyse",
+          "ablation tumorale",
+          "chirurgical",
+          "thérapie anticancéreuse"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:26.655071+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Russian": {
+        "language": "Russian",
+        "include": [
+          [
+            "биоимпедансная спектроскопия",
+            "спектроскопия биоимпеданса",
+            "электроимпедансная спектроскопия",
+            "Коула-Коула",
+            "фазовый угол",
+            "бета-дисперсия"
+          ],
+          [
+            "тетраполярный",
+            "четырехэлектродный",
+            "четырехпроводной",
+            "измерение по схеме Кельвина"
+          ],
+          [
+            "носимый",
+            "запястье",
+            "предплечье",
+            "портативный"
+          ],
+          [
+            "глюкоза",
+            "биомаркер",
+            "гидратация",
+            "стресс",
+            "сон",
+            "вегетативный",
+            "метаболический"
+          ]
+        ],
+        "exclude": [
+          "имплантат",
+          "катетер",
+          "диализ",
+          "абляция опухоли",
+          "хирургический",
+          "терапия рака"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:31.544879+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Spanish": {
+        "language": "Spanish",
+        "include": [
+          [
+            "espectroscopia de bioimpedancia",
+            "espectroscopia de impedancia eléctrica",
+            "Cole-Cole",
+            "ángulo de fase",
+            "dispersión beta"
+          ],
+          [
+            "tetrapolar",
+            "cuatro electrodos",
+            "cuatro hilos",
+            "detección Kelvin"
+          ],
+          [
+            "ponible",
+            "muñeca",
+            "antebrazo",
+            "portátil"
+          ],
+          [
+            "glucosa",
+            "biomarcador",
+            "hidratación",
+            "estrés",
+            "sueño",
+            "autónomo",
+            "metabólico"
+          ]
+        ],
+        "exclude": [
+          "implante",
+          "catéter",
+          "diálisis",
+          "ablación tumoral",
+          "quirúrgico",
+          "terapia contra el cáncer"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:39.805177+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Portuguese": {
+        "language": "Portuguese",
+        "include": [
+          [
+            "espectroscopia de bioimpedância",
+            "espectroscopia de impedância biológica",
+            "espectroscopia de impedância elétrica",
+            "Cole-Cole",
+            "ângulo de fase",
+            "dispersão beta"
+          ],
+          [
+            "tetrapolar",
+            "quatro eletrodos",
+            "quatro fios",
+            "sensoriamento Kelvin"
+          ],
+          [
+            "vestível",
+            "pulso",
+            "antebraço",
+            "portátil"
+          ],
+          [
+            "glicose",
+            "biomarcador",
+            "hidratação",
+            "estresse",
+            "sono",
+            "autonômico",
+            "metabólico"
+          ]
+        ],
+        "exclude": [
+          "implante",
+          "cateter",
+          "diálise",
+          "ablação tumoral",
+          "cirúrgico",
+          "terapia contra o câncer"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:46.460939+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Italian": {
+        "language": "Italian",
+        "include": [
+          [
+            "spettroscopia di bioimpedenza",
+            "spettroscopia bioimpedenziometrica",
+            "spettroscopia di impedenza elettrica",
+            "Cole-Cole",
+            "angolo di fase",
+            "dispersione beta"
+          ],
+          [
+            "tetrapolare",
+            "a quattro elettrodi",
+            "a quattro fili",
+            "rilevamento Kelvin"
+          ],
+          [
+            "indossabile",
+            "polso",
+            "avambraccio",
+            "portatile"
+          ],
+          [
+            "glucosio",
+            "biomarcatore",
+            "idratazione",
+            "stress",
+            "sonno",
+            "autonomico",
+            "metabolico"
+          ]
+        ],
+        "exclude": [
+          "impianto",
+          "catetere",
+          "dialisi",
+          "ablazione tumorale",
+          "chirurgico",
+          "terapia antitumorale"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:51.346647+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Swedish": {
+        "language": "Swedish",
+        "include": [
+          [
+            "bioimpedansspektroskopi",
+            "bio-impedansspektroskopi",
+            "elektrisk impedansspektroskopi",
+            "Cole-Cole",
+            "fasvinkel",
+            "betadispersion"
+          ],
+          [
+            "tetrapolär",
+            "fyrelektrod",
+            "fyrtråds",
+            "Kelvinavkänning"
+          ],
+          [
+            "bärbar",
+            "handled",
+            "underarm",
+            "portabel"
+          ],
+          [
+            "glukos",
+            "biomarkör",
+            "hydrering",
+            "stress",
+            "sömn",
+            "autonom",
+            "metabolisk"
+          ]
+        ],
+        "exclude": [
+          "implantat",
+          "kateter",
+          "dialys",
+          "tumörablation",
+          "kirurgisk",
+          "cancerterapi"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:45:55.517904+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Norwegian": {
+        "language": "Norwegian",
+        "include": [
+          [
+            "bioimpedansspektroskopi",
+            "bio-impedansspektroskopi",
+            "elektrisk impedansspektroskopi",
+            "Cole-Cole",
+            "fasevinkel",
+            "betadispersjon"
+          ],
+          [
+            "tetrapolar",
+            "fireelektrode",
+            "fireleder",
+            "Kelvin-måling"
+          ],
+          [
+            "kroppsbåret",
+            "håndledd",
+            "underarm",
+            "bærbar"
+          ],
+          [
+            "glukose",
+            "biomarkør",
+            "hydrering",
+            "stress",
+            "søvn",
+            "autonom",
+            "metabolsk"
+          ]
+        ],
+        "exclude": [
+          "implantat",
+          "kateter",
+          "dialyse",
+          "tumorablasjon",
+          "kirurgisk",
+          "kreftbehandling"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:46:00.204156+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Finnish": {
+        "language": "Finnish",
+        "include": [
+          [
+            "bioimpedanssispektroskopia",
+            "sähköinen impedanssispektroskopia",
+            "Cole-Cole",
+            "vaihekulma",
+            "beetadispersio"
+          ],
+          [
+            "tetrapolaarinen",
+            "nelielektrodinen",
+            "nelijohdin",
+            "Kelvin-mittaus"
+          ],
+          [
+            "puettava",
+            "ranne",
+            "kyynärvarsi",
+            "kannettava"
+          ],
+          [
+            "glukoosi",
+            "biomarkkeri",
+            "hydraatio",
+            "stressi",
+            "uni",
+            "autonominen",
+            "metabolinen"
+          ]
+        ],
+        "exclude": [
+          "implantti",
+          "katetri",
+          "dialyysi",
+          "kasvaimen ablaatio",
+          "kirurginen",
+          "syöpähoito"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:46:06.291413+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Polish": {
+        "language": "Polish",
+        "include": [
+          [
+            "spektroskopia bioimpedancyjna",
+            "spektroskopia bioimpedancji",
+            "spektroskopia impedancji elektrycznej",
+            "Cole-Cole",
+            "kąt fazowy",
+            "dyspersja beta"
+          ],
+          [
+            "tetrapolarny",
+            "czteroelektrodowy",
+            "czteroprzewodowy",
+            "pomiar Kelvina"
+          ],
+          [
+            "noszony",
+            "nadgarstek",
+            "przedramię",
+            "przenośny"
+          ],
+          [
+            "glukoza",
+            "biomarker",
+            "nawodnienie",
+            "stres",
+            "sen",
+            "autonomiczny",
+            "metaboliczny"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "cewnik",
+          "dializa",
+          "ablacja guza",
+          "chirurgiczny",
+          "terapia nowotworowa"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:46:16.107801+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Romanian": {
+        "language": "Romanian",
+        "include": [
+          [
+            "spectroscopie de bioimpedanță",
+            "spectroscopie de bio-impedanță",
+            "spectroscopie de impedanță electrică",
+            "Cole-Cole",
+            "unghi de fază",
+            "dispersie beta"
+          ],
+          [
+            "tetrapolar",
+            "cu patru electrozi",
+            "cu patru fire",
+            "măsurare Kelvin"
+          ],
+          [
+            "purtabil",
+            "încheietură",
+            "antebraț",
+            "portabil"
+          ],
+          [
+            "glucoză",
+            "biomarker",
+            "hidratare",
+            "stres",
+            "somn",
+            "autonom",
+            "metabolic"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "cateter",
+          "dializă",
+          "ablație tumorală",
+          "chirurgical",
+          "terapie oncologică"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:46:21.249431+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Czech": {
+        "language": "Czech",
+        "include": [
+          [
+            "bioimpedanční spektroskopie",
+            "spektroskopie bioimpedance",
+            "elektrická impedanční spektroskopie",
+            "Cole-Cole",
+            "fázový úhel",
+            "beta disperze"
+          ],
+          [
+            "tetrapolární",
+            "čtyřelektrodový",
+            "čtyřvodičový",
+            "Kelvinovo snímání"
+          ],
+          [
+            "nositelný",
+            "zápěstí",
+            "předloktí",
+            "přenosný"
+          ],
+          [
+            "glukóza",
+            "biomarker",
+            "hydratace",
+            "stres",
+            "spánek",
+            "autonomní",
+            "metabolický"
+          ]
+        ],
+        "exclude": [
+          "implantát",
+          "katétr",
+          "dialýza",
+          "ablace nádoru",
+          "chirurgický",
+          "léčba rakoviny"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:46:27.924875+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Dutch": {
+        "language": "Dutch",
+        "include": [
+          [
+            "bioimpedantiespectroscopie",
+            "bio-impedantiespectroscopie",
+            "elektrische impedantiespectroscopie",
+            "Cole-Cole",
+            "fasehoek",
+            "bètadispersie"
+          ],
+          [
+            "tetrapolair",
+            "vierelektrode",
+            "vierdraads",
+            "Kelvin-meting"
+          ],
+          [
+            "op het lichaam draagbaar",
+            "pols",
+            "onderarm",
+            "draagbaar"
+          ],
+          [
+            "glucose",
+            "biomarker",
+            "hydratatie",
+            "stress",
+            "slaap",
+            "autonoom",
+            "metabool"
+          ]
+        ],
+        "exclude": [
+          "implantaat",
+          "katheter",
+          "dialyse",
+          "tumorablatie",
+          "chirurgisch",
+          "kankertherapie"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:46:33.294226+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Arabic": {
+        "language": "Arabic",
+        "include": [
+          [
+            "مطيافية المعاوقة الحيوية",
+            "التحليل الطيفي للمعاوقة الحيوية",
+            "مطيافية المعاوقة الكهربائية",
+            "كول-كول",
+            "زاوية الطور",
+            "تشتت بيتا"
+          ],
+          [
+            "رباعي الأقطاب",
+            "أربعة أقطاب كهربائية",
+            "رباعي الأسلاك",
+            "استشعار كلفن"
+          ],
+          [
+            "قابل للارتداء",
+            "المعصم",
+            "الساعد",
+            "محمول"
+          ],
+          [
+            "الجلوكوز",
+            "مؤشر حيوي",
+            "الترطيب",
+            "الإجهاد",
+            "النوم",
+            "لاإرادي",
+            "أرضي"
+          ]
+        ],
+        "exclude": [
+          "غرسة",
+          "قسطرة",
+          "غسيل الكلى",
+          "استئصال الورم",
+          "جراحي",
+          "علاج السرطان"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:46:37.796088+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Hungarian": {
+        "language": "Hungarian",
+        "include": [
+          [
+            "bioimpedancia-spektroszkópia",
+            "biológiai impedanciaspektroszkópia",
+            "elektromos impedancia-spektroszkópia",
+            "Cole-Cole",
+            "fázisszög",
+            "béta-diszperzió"
+          ],
+          [
+            "tetrapoláris",
+            "négyelektródás",
+            "négyvezetékes",
+            "Kelvin-érzékelés"
+          ],
+          [
+            "viselhető",
+            "csukló",
+            "alkar",
+            "hordozható"
+          ],
+          [
+            "glükóz",
+            "biomarker",
+            "hidratáció",
+            "stressz",
+            "alvás",
+            "autonóm",
+            "metabolikus"
+          ]
+        ],
+        "exclude": [
+          "implantátum",
+          "katéter",
+          "dialízis",
+          "tumorabláció",
+          "sebészeti",
+          "rákterápia"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T12:46:42.980109+00:00",
+        "model": "gemini-4-hydrogen"
+      }
+    },
+    "78c4a514aea6": {
+      "German": {
+        "language": "German",
+        "include": [
+          [
+            "Klartraum",
+            "luzides Träumen",
+            "hypnagog",
+            "Hypnagogie",
+            "Einschlafphase",
+            "wach-initiiert",
+            "gezielte Luziditätsreaktivierung"
+          ],
+          [
+            "EEG",
+            "Elektroenzephalographie",
+            "EOG",
+            "Augenbewegung",
+            "Alpha-Theta",
+            "REM-Schlaf",
+            "Schlafstadium"
+          ],
+          [
+            "geschlossener Regelkreis",
+            "sensorische Stimulation",
+            "auditives Signal",
+            "akustische Stimulation",
+            "Lichtsignal",
+            "visueller Reiz",
+            "Biofeedback",
+            "Neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "Schlafapnoe",
+          "CPAP",
+          "Beatmungsgerät",
+          "Schnarchen",
+          "Schlafmittel",
+          "Pharmazeutikum"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:27:50.385825+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Chinese": {
+        "language": "Chinese",
+        "include": [
+          [
+            "清醒梦",
+            "清醒做梦",
+            "入睡期",
+            "入睡前状态",
+            "睡眠起始",
+            "清醒诱发",
+            "定向清醒再激活"
+          ],
+          [
+            "EEG",
+            "脑电图",
+            "EOG",
+            "眼动",
+            "α-θ波",
+            "REM睡眠",
+            "睡眠分期"
+          ],
+          [
+            "闭环",
+            "感官刺激",
+            "听觉提示",
+            "声学刺激",
+            "光提示",
+            "视觉提示",
+            "生物反馈",
+            "神经反馈"
+          ]
+        ],
+        "exclude": [
+          "睡眠呼吸暂停",
+          "CPAP",
+          "呼吸机",
+          "打鼾",
+          "失眠药物",
+          "药剂"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:27:55.677817+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Japanese": {
+        "language": "Japanese",
+        "include": [
+          [
+            "明晰夢",
+            "明晰夢状態",
+            "入眠時",
+            "入眠時幻覚",
+            "入眠",
+            "覚醒開始型",
+            "標的明晰性再活性化"
+          ],
+          [
+            "EEG",
+            "脳波計測",
+            "EOG",
+            "眼球運動",
+            "α-θ",
+            "REM睡眠",
+            "睡眠段階"
+          ],
+          [
+            "閉ループ",
+            "感覚刺激",
+            "聴覚キュー",
+            "音響刺激",
+            "光キュー",
+            "視覚キュー",
+            "バイオフィードバック",
+            "ニューロフィードバック"
+          ]
+        ],
+        "exclude": [
+          "睡眠時無呼吸",
+          "CPAP",
+          "人工呼吸器",
+          "いびき",
+          "不眠症治療薬",
+          "医薬品"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:03.306987+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Korean": {
+        "language": "Korean",
+        "include": [
+          [
+            "자각몽",
+            "루시드 드림",
+            "입면기",
+            "입면 상태",
+            "수면 개시",
+            "각성 유도",
+            "표적 자각 재활성화"
+          ],
+          [
+            "EEG",
+            "뇌전도",
+            "EOG",
+            "안구 운동",
+            "알파-세타",
+            "REM 수면",
+            "수면 단계"
+          ],
+          [
+            "폐루프",
+            "감각 자극",
+            "청각 신호",
+            "음향 자극",
+            "광 신호",
+            "시각 신호",
+            "바이오피드백",
+            "뉴로피드백"
+          ]
+        ],
+        "exclude": [
+          "수면 무호흡증",
+          "CPAP",
+          "인공호흡기",
+          "코골이",
+          "불면증 치료제",
+          "의약품"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:09.606601+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "French": {
+        "language": "French",
+        "include": [
+          [
+            "rêve lucide",
+            "état de rêve lucide",
+            "hypnagogique",
+            "hypnagogie",
+            "endormissement",
+            "initié à l'éveil",
+            "réactivation ciblée de la lucidité"
+          ],
+          [
+            "EEG",
+            "électroencéphalographie",
+            "EOG",
+            "mouvement oculaire",
+            "alpha-thêta",
+            "sommeil paradoxal",
+            "stade de sommeil"
+          ],
+          [
+            "boucle fermée",
+            "stimulation sensorielle",
+            "signal auditif",
+            "stimulation acoustique",
+            "signal lumineux",
+            "signal visuel",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "apnée du sommeil",
+          "CPAP",
+          "ventilateur",
+          "ronflement",
+          "médicament contre l'insomnie",
+          "pharmaceutique"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:15.665103+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Russian": {
+        "language": "Russian",
+        "include": [
+          [
+            "осознанный сон",
+            "осознанные сновидения",
+            "гипнагогический",
+            "гипнагогия",
+            "засыпание",
+            "инициированный из бодрствования",
+            "целевая реактивация осознанности"
+          ],
+          [
+            "ЭЭГ",
+            "электроэнцефалография",
+            "ЭОГ",
+            "движение глаз",
+            "альфа-тета",
+            "REM-сон",
+            "стадия сна"
+          ],
+          [
+            "замкнутый контур",
+            "сенсорная стимуляция",
+            "звуковой сигнал",
+            "акустическая стимуляция",
+            "световой сигнал",
+            "визуальный стимул",
+            "биологическая обратная связь",
+            "нейрообратная связь"
+          ]
+        ],
+        "exclude": [
+          "апноэ сна",
+          "СИПАП",
+          "аппарат ИВЛ",
+          "храп",
+          "препарат от бессонницы",
+          "фармацевтический препарат"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:22.032576+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Spanish": {
+        "language": "Spanish",
+        "include": [
+          [
+            "sueño lúcido",
+            "sueños lúcidos",
+            "hipnagógico",
+            "hipnagogia",
+            "inicio del sueño",
+            "iniciado desde la vigilia",
+            "reactivación dirigida de la lucidez"
+          ],
+          [
+            "EEG",
+            "electroencefalografía",
+            "EOG",
+            "movimiento ocular",
+            "alfa-theta",
+            "sueño REM",
+            "fase del sueño"
+          ],
+          [
+            "bucle cerrado",
+            "estimulación sensorial",
+            "señal auditiva",
+            "estimulación acústica",
+            "señal luminosa",
+            "señal visual",
+            "biorretroalimentación",
+            "neurorretroalimentación"
+          ]
+        ],
+        "exclude": [
+          "apnea del sueño",
+          "CPAP",
+          "ventilador",
+          "ronquido",
+          "fármaco para el insomnio",
+          "farmacéutico"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:25.503691+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Portuguese": {
+        "language": "Portuguese",
+        "include": [
+          [
+            "sonho lúcido",
+            "sonhos lúcidos",
+            "hipnagógico",
+            "hipnagogia",
+            "início do sono",
+            "iniciado na vigília",
+            "reativação direcionada da lucidez"
+          ],
+          [
+            "EEG",
+            "eletroencefalografia",
+            "EOG",
+            "movimento ocular",
+            "alfa-teta",
+            "sono REM",
+            "estágio do sono"
+          ],
+          [
+            "malha fechada",
+            "estimulação sensorial",
+            "sinal auditivo",
+            "estimulação acústica",
+            "sinal luminoso",
+            "sinal visual",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "apneia do sono",
+          "CPAP",
+          "ventilador",
+          "ronco",
+          "fármaco para insônia",
+          "farmacêutico"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:32.462520+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Italian": {
+        "language": "Italian",
+        "include": [
+          [
+            "sogno lucido",
+            "sogni lucidi",
+            "ipnagogico",
+            "ipnagogia",
+            "addormentamento",
+            "iniziato dalla veglia",
+            "riattivazione mirata della lucidità"
+          ],
+          [
+            "EEG",
+            "elettroencefalografia",
+            "EOG",
+            "movimento oculare",
+            "alfa-theta",
+            "sonno REM",
+            "stadio del sonno"
+          ],
+          [
+            "a circuito chiuso",
+            "stimolazione sensoriale",
+            "segnale uditivo",
+            "stimolazione acustica",
+            "segnale luminoso",
+            "segnale visivo",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "apnea notturna",
+          "CPAP",
+          "ventilatore",
+          "russamento",
+          "farmaco per l'insonnia",
+          "farmaceutico"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:37.503036+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Swedish": {
+        "language": "Swedish",
+        "include": [
+          [
+            "klardröm",
+            "klardrömmande",
+            "hypnagog",
+            "hypnagogi",
+            "insomnande",
+            "vakenhetsinitierad",
+            "riktad luciditetsreaktivering"
+          ],
+          [
+            "EEG",
+            "elektroencefalografi",
+            "EOG",
+            "ögonrörelse",
+            "alfa-theta",
+            "REM-sömn",
+            "sömnstadium"
+          ],
+          [
+            "sluten slinga",
+            "sensorisk stimulering",
+            "auditorisk signal",
+            "akustisk stimulering",
+            "ljussignal",
+            "visuell signal",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "sömnapné",
+          "CPAP",
+          "ventilator",
+          "snarkning",
+          "sömnmedel",
+          "läkemedel"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:42.234774+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Norwegian": {
+        "language": "Norwegian",
+        "include": [
+          [
+            "klar drøm",
+            "klar drømming",
+            "hypnagog",
+            "hypnagogi",
+            "innsovning",
+            "våkeninitiert",
+            "målrettet reaktivering av klarhet"
+          ],
+          [
+            "EEG",
+            "elektroencefalografi",
+            "EOG",
+            "øyebevegelse",
+            "alfa-theta",
+            "REM-søvn",
+            "søvnstadium"
+          ],
+          [
+            "lukket sløyfe",
+            "sensorisk stimulering",
+            "auditivt signal",
+            "akustisk stimulering",
+            "lyssignal",
+            "visuelt signal",
+            "biofeedback",
+            "nevrofeedback"
+          ]
+        ],
+        "exclude": [
+          "søvnapné",
+          "CPAP",
+          "respirator",
+          "snorking",
+          "legemiddel mot søvnløshet",
+          "farmasøytisk"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:46.508988+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Finnish": {
+        "language": "Finnish",
+        "include": [
+          [
+            "selkouni",
+            "selkounien näkeminen",
+            "hypnagoginen",
+            "hypnagogia",
+            "nukahtaminen",
+            "valveelta käynnistyvä",
+            "kohdennettu selkeyden uudelleenaktivointi"
+          ],
+          [
+            "EEG",
+            "elektroenkefalografia",
+            "EOG",
+            "silmänliike",
+            "alfa-theta",
+            "REM-uni",
+            "univaihe"
+          ],
+          [
+            "suljettu silmukka",
+            "aististimulaatio",
+            "kuulovihje",
+            "akustinen stimulaatio",
+            "valovihje",
+            "visuaalinen vihje",
+            "biopalaute",
+            "neuropalaute"
+          ]
+        ],
+        "exclude": [
+          "uniapnea",
+          "CPAP",
+          "hengityslaite",
+          "kuorsaus",
+          "unettomuuslääke",
+          "lääkeaine"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:51.467555+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Polish": {
+        "language": "Polish",
+        "include": [
+          [
+            "świadomy sen",
+            "świadome śnienie",
+            "hipnagogiczny",
+            "hipnagogia",
+            "początek snu",
+            "inicjowany ze stanu czuwania",
+            "ukierunkowana reaktywacja świadomości"
+          ],
+          [
+            "EEG",
+            "elektroencefalografia",
+            "EOG",
+            "ruch gałek ocznych",
+            "alfa-theta",
+            "sen REM",
+            "stadium snu"
+          ],
+          [
+            "zamknięta pętla",
+            "stymulacja sensoryczna",
+            "bodziec słuchowy",
+            "stymulacja akustyczna",
+            "bodziec świetlny",
+            "bodziec wzrokowy",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "bezdech senny",
+          "CPAP",
+          "respirator",
+          "chrapanie",
+          "lek na bezsenność",
+          "środek farmaceutyczny"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:28:56.952464+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Romanian": {
+        "language": "Romanian",
+        "include": [
+          [
+            "vis lucid",
+            "visare lucidă",
+            "hipnagogic",
+            "hipnagogie",
+            "debut al somnului",
+            "inițiat din stare de veghe",
+            "reactivare țintită a lucidității"
+          ],
+          [
+            "EEG",
+            "electroencefalografie",
+            "EOG",
+            "mișcare oculară",
+            "alfa-teta",
+            "somn REM",
+            "stadiu de somn"
+          ],
+          [
+            "buclă închisă",
+            "stimulare senzorială",
+            "semnal auditiv",
+            "stimulare acustică",
+            "semnal luminos",
+            "semnal vizual",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "apnee în somn",
+          "CPAP",
+          "ventilator",
+          "sforăit",
+          "medicament pentru insomnie",
+          "farmaceutic"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:29:01.507240+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Czech": {
+        "language": "Czech",
+        "include": [
+          [
+            "lucidní sen",
+            "lucidní snění",
+            "hypnagogický",
+            "hypnagogie",
+            "nástup spánku",
+            "iniciovaný z bdělosti",
+            "cílená reaktivace lucidity"
+          ],
+          [
+            "EEG",
+            "elektroencefalografie",
+            "EOG",
+            "pohyb očí",
+            "alfa-theta",
+            "REM spánek",
+            "spánková fáze"
+          ],
+          [
+            "uzavřená smyčka",
+            "senzorická stimulace",
+            "sluchový podnět",
+            "akustická stimulace",
+            "světelný podnět",
+            "vizuální podnět",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "spánková apnoe",
+          "CPAP",
+          "ventilátor",
+          "chrápání",
+          "lék na nespavost",
+          "farmaceutikum"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:29:05.982802+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Dutch": {
+        "language": "Dutch",
+        "include": [
+          [
+            "lucide droom",
+            "lucide dromen",
+            "hypnagogisch",
+            "hypnagogie",
+            "inslapen",
+            "waak-geïnitieerd",
+            "gerichte luciditeitsreactivatie"
+          ],
+          [
+            "EEG",
+            "elektro-encefalografie",
+            "EOG",
+            "oogbeweging",
+            "alfa-theta",
+            "REM-slaap",
+            "slaapstadium"
+          ],
+          [
+            "gesloten lus",
+            "sensorische stimulatie",
+            "auditieve prikkel",
+            "akoestische stimulatie",
+            "lichtprikkel",
+            "visuele prikkel",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "slaapapneu",
+          "CPAP",
+          "beademingsapparaat",
+          "snurken",
+          "slaapmiddel",
+          "farmaceutisch"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:29:11.104597+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Arabic": {
+        "language": "Arabic",
+        "include": [
+          [
+            "حلم واعٍ",
+            "الحلم الواعي",
+            "نعاسي",
+            "حالة ما قبل النوم",
+            "بداية النوم",
+            "مُستحث من اليقظة",
+            "إعادة تنشيط الوعي المستهدف"
+          ],
+          [
+            "EEG",
+            "تخطيط كهربية الدماغ",
+            "EOG",
+            "حركة العين",
+            "ألفا-ثيتا",
+            "نوم حركة العين السريعة",
+            "مرحلة النوم"
+          ],
+          [
+            "حلقة مغلقة",
+            "تحفيز حسي",
+            "إشارة سمعية",
+            "تحفيز صوتي",
+            "إشارة ضوئية",
+            "إشارة بصرية",
+            "ارتجاع بيولوجي",
+            "ارتجاع عصبي"
+          ]
+        ],
+        "exclude": [
+          "انقطاع النفس النومي",
+          "CPAP",
+          "جهاز تنفس اصطناعي",
+          "شخير",
+          "دواء الأرق",
+          "مستحضر صيدلاني"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:29:17.778898+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Hungarian": {
+        "language": "Hungarian",
+        "include": [
+          [
+            "tudatos álom",
+            "tudatos álmodás",
+            "hipnagóg",
+            "hipnagógia",
+            "elalvás",
+            "ébrenlétből indított",
+            "célzott luciditás-reaktiválás"
+          ],
+          [
+            "EEG",
+            "elektroenkefalográfia",
+            "EOG",
+            "szemmozgás",
+            "alfa-téta",
+            "REM-alvás",
+            "alvásfázis"
+          ],
+          [
+            "zárt hurkú",
+            "szenzoros stimuláció",
+            "akusztikus jelzés",
+            "akusztikus stimuláció",
+            "fényjelzés",
+            "vizuális jelzés",
+            "biofeedback",
+            "neurofeedback"
+          ]
+        ],
+        "exclude": [
+          "alvási apnoe",
+          "CPAP",
+          "lélegeztetőgép",
+          "horkolás",
+          "álmatlanság elleni gyógyszer",
+          "gyógyszerkészítmény"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T13:29:22.626472+00:00",
+        "model": "gemini-4-hydrogen"
+      }
+    },
+    "ecd42d025912": {
+      "German": {
+        "language": "German",
+        "include": [
+          [
+            "Biopotential",
+            "Bio-Potential",
+            "bioelektrisch",
+            "EEG",
+            "EKG",
+            "elektrophysiologisch"
+          ],
+          [
+            "Umgebungsrauschen",
+            "Umgebungsstörung",
+            "elektromagnetische Umgebung",
+            "Referenzantenne",
+            "Referenzelektrode",
+            "Hilfskanal",
+            "Netzstörung"
+          ],
+          [
+            "Rauschunterdrückung",
+            "Störunterdrückung",
+            "Adaptivfilter",
+            "Subtraktion",
+            "Gleichtaktunterdrückung",
+            "Kontaktimpedanz",
+            "Haut-Elektroden-Impedanz"
+          ]
+        ],
+        "exclude": [
+          "Implantat",
+          "Hörgerät",
+          "Cochlea",
+          "Herzschrittmacher",
+          "Defibrillator",
+          "MRT"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:07:55.114041+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Chinese": {
+        "language": "Chinese",
+        "include": [
+          [
+            "生物电位",
+            "生物电势",
+            "生物电",
+            "EEG",
+            "ECG",
+            "电生理"
+          ],
+          [
+            "环境噪声",
+            "背景噪声",
+            "环境电磁",
+            "参考天线",
+            "参考电极",
+            "辅助通道",
+            "工频干扰"
+          ],
+          [
+            "噪声消除",
+            "干扰消除",
+            "自适应滤波器",
+            "相减",
+            "共模抑制",
+            "接触阻抗",
+            "皮肤电极阻抗"
+          ]
+        ],
+        "exclude": [
+          "植入物",
+          "助听器",
+          "耳蜗",
+          "起搏器",
+          "除颤器",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:08:07.097878+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Japanese": {
+        "language": "Japanese",
+        "include": [
+          [
+            "生体電位",
+            "バイオポテンシャル",
+            "生体電気",
+            "EEG",
+            "ECG",
+            "電気生理学的"
+          ],
+          [
+            "周囲雑音",
+            "環境ノイズ",
+            "周囲電磁界",
+            "参照アンテナ",
+            "参照電極",
+            "補助チャネル",
+            "電源線干渉"
+          ],
+          [
+            "ノイズキャンセル",
+            "干渉除去",
+            "適応フィルタ",
+            "減算",
+            "同相信号除去",
+            "接触インピーダンス",
+            "皮膚電極インピーダンス"
+          ]
+        ],
+        "exclude": [
+          "インプラント",
+          "補聴器",
+          "蝸牛",
+          "ペースメーカ",
+          "除細動器",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:08:29.072403+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Korean": {
+        "language": "Korean",
+        "include": [
+          [
+            "생체전위",
+            "생체 전위",
+            "생체전기",
+            "EEG",
+            "ECG",
+            "전기생리학적"
+          ],
+          [
+            "주변 잡음",
+            "환경 잡음",
+            "주변 전자기",
+            "기준 안테나",
+            "기준 전극",
+            "보조 채널",
+            "전력선 간섭"
+          ],
+          [
+            "잡음 제거",
+            "간섭 제거",
+            "적응 필터",
+            "감산",
+            "공통 모드 제거",
+            "접촉 임피던스",
+            "피부-전극 임피던스"
+          ]
+        ],
+        "exclude": [
+          "임플란트",
+          "보청기",
+          "인공와우",
+          "심장박동기",
+          "제세동기",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:08:41.873551+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "French": {
+        "language": "French",
+        "include": [
+          [
+            "biopotentiel",
+            "bio-potentiel",
+            "bioélectrique",
+            "EEG",
+            "ECG",
+            "électrophysiologique"
+          ],
+          [
+            "bruit ambiant",
+            "bruit environnemental",
+            "électromagnétique ambiant",
+            "antenne de référence",
+            "électrode de référence",
+            "canal auxiliaire",
+            "interférence secteur"
+          ],
+          [
+            "annulation de bruit",
+            "annulation d'interférences",
+            "filtre adaptatif",
+            "soustraction",
+            "réjection de mode commun",
+            "impédance de contact",
+            "impédance peau-électrode"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "aide auditive",
+          "cochléaire",
+          "stimulateur cardiaque",
+          "défibrillateur",
+          "IRM"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:08:53.184026+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Russian": {
+        "language": "Russian",
+        "include": [
+          [
+            "биопотенциал",
+            "биоэлектрический потенциал",
+            "биоэлектрический",
+            "ЭЭГ",
+            "ЭКГ",
+            "электрофизиологический"
+          ],
+          [
+            "фоновый шум",
+            "шум окружающей среды",
+            "фоновый электромагнитный",
+            "опорная антенна",
+            "референтный электрод",
+            "вспомогательный канал",
+            "сетевая помеха"
+          ],
+          [
+            "шумоподавление",
+            "подавление помех",
+            "адаптивный фильтр",
+            "вычитание",
+            "подавление синфазного сигнала",
+            "контактный импеданс",
+            "импеданс кожа-электрод"
+          ]
+        ],
+        "exclude": [
+          "имплантат",
+          "слуховой аппарат",
+          "кохлеарный",
+          "кардиостимулятор",
+          "дефибриллятор",
+          "МРТ"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:09:05.091242+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Spanish": {
+        "language": "Spanish",
+        "include": [
+          [
+            "biopotencial",
+            "bio-potencial",
+            "bioeléctrico",
+            "EEG",
+            "ECG",
+            "electrofisiológico"
+          ],
+          [
+            "ruido ambiente",
+            "ruido ambiental",
+            "electromagnético ambiental",
+            "antena de referencia",
+            "electrodo de referencia",
+            "canal auxiliar",
+            "interferencia de línea eléctrica"
+          ],
+          [
+            "cancelación de ruido",
+            "cancelación de interferencias",
+            "filtro adaptativo",
+            "sustracción",
+            "rechazo en modo común",
+            "impedancia de contacto",
+            "impedancia piel-electrodo"
+          ]
+        ],
+        "exclude": [
+          "implante",
+          "audífono",
+          "coclear",
+          "marcapasos",
+          "desfibrilador",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:09:13.266949+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Portuguese": {
+        "language": "Portuguese",
+        "include": [
+          [
+            "biopotencial",
+            "bio-potencial",
+            "bioelétrico",
+            "EEG",
+            "ECG",
+            "eletrofisiológico"
+          ],
+          [
+            "ruído ambiente",
+            "ruído ambiental",
+            "eletromagnético ambiente",
+            "antena de referência",
+            "eletrodo de referência",
+            "canal auxiliar",
+            "interferência da rede elétrica"
+          ],
+          [
+            "cancelamento de ruído",
+            "cancelamento de interferência",
+            "filtro adaptativo",
+            "subtração",
+            "rejeição de modo comum",
+            "impedância de contato",
+            "impedância pele-eletrodo"
+          ]
+        ],
+        "exclude": [
+          "implante",
+          "aparelho auditivo",
+          "coclear",
+          "marcapasso",
+          "desfibrilador",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:09:19.364240+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Italian": {
+        "language": "Italian",
+        "include": [
+          [
+            "biopotenziale",
+            "bio-potenziale",
+            "bioelettrico",
+            "EEG",
+            "ECG",
+            "elettrofisiologico"
+          ],
+          [
+            "rumore ambientale",
+            "disturbo ambientale",
+            "elettromagnetico ambientale",
+            "antenna di riferimento",
+            "elettrodo di riferimento",
+            "canale ausiliario",
+            "interferenza di rete"
+          ],
+          [
+            "cancellazione del rumore",
+            "cancellazione delle interferenze",
+            "filtro adattivo",
+            "sottrazione",
+            "reiezione di modo comune",
+            "impedenza di contatto",
+            "impedenza cute-elettrodo"
+          ]
+        ],
+        "exclude": [
+          "impianto",
+          "apparecchio acustico",
+          "cocleare",
+          "pacemaker",
+          "defibrillatore",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:09:27.325515+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Swedish": {
+        "language": "Swedish",
+        "include": [
+          [
+            "biopotential",
+            "biologisk potential",
+            "bioelektrisk",
+            "EEG",
+            "EKG",
+            "elektrofysiologisk"
+          ],
+          [
+            "omgivningsbrus",
+            "bakgrundsbrus",
+            "omgivande elektromagnetisk",
+            "referensantenn",
+            "referenselektrod",
+            "hjälpkanal",
+            "nätstörning"
+          ],
+          [
+            "brusreducering",
+            "störningseliminering",
+            "adaptivt filter",
+            "subtraktion",
+            "likfasundertryckning",
+            "kontaktimpedans",
+            "hud-elektrodimpedans"
+          ]
+        ],
+        "exclude": [
+          "implantat",
+          "hörapparat",
+          "kokleär",
+          "pacemaker",
+          "defibrillator",
+          "MRT"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:09:35.255814+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Norwegian": {
+        "language": "Norwegian",
+        "include": [
+          [
+            "biopotensial",
+            "bio-potensial",
+            "bioelektrisk",
+            "EEG",
+            "EKG",
+            "elektrofysiologisk"
+          ],
+          [
+            "omgivelsesstøy",
+            "miljøstøy",
+            "omgivende elektromagnetisk",
+            "referanseantenne",
+            "referanseelektrode",
+            "hjelpekanal",
+            "nettinterferens"
+          ],
+          [
+            "støykansellering",
+            "interferenskansellering",
+            "adaptivt filter",
+            "subtraksjon",
+            "fellesmodusundertrykkelse",
+            "kontaktimpedans",
+            "hud-elektrodeimpedans"
+          ]
+        ],
+        "exclude": [
+          "implantat",
+          "høreapparat",
+          "kokleær",
+          "pacemaker",
+          "defibrillator",
+          "MR"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:09:43.573322+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Finnish": {
+        "language": "Finnish",
+        "include": [
+          [
+            "biopotentiaali",
+            "bio-potentiaali",
+            "biosähköinen",
+            "EEG",
+            "EKG",
+            "elektrofysiologinen"
+          ],
+          [
+            "taustakohina",
+            "ympäristökohina",
+            "ympäristön sähkömagneettinen",
+            "referenssiantenni",
+            "referenssielektrodi",
+            "apukanava",
+            "verkkovirtahäiriö"
+          ],
+          [
+            "kohinanpoisto",
+            "häiriönpoisto",
+            "adaptiivinen suodin",
+            "vähentäminen",
+            "yhteismuotovaimennus",
+            "kosketusimpedanssi",
+            "iho-elektrodi-impedanssi"
+          ]
+        ],
+        "exclude": [
+          "implantti",
+          "kuulolaite",
+          "sisäkorva",
+          "sydämentahdistin",
+          "defibrillaattori",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:09:53.120728+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Polish": {
+        "language": "Polish",
+        "include": [
+          [
+            "biopotencjał",
+            "potencjał bioelektryczny",
+            "bioelektryczny",
+            "EEG",
+            "EKG",
+            "elektrofizjologiczny"
+          ],
+          [
+            "szum otoczenia",
+            "szum środowiskowy",
+            "szum elektromagnetyczny otoczenia",
+            "antena odniesienia",
+            "elektroda odniesienia",
+            "kanał pomocniczy",
+            "zakłócenia sieciowe"
+          ],
+          [
+            "redukcja szumów",
+            "eliminacja zakłóceń",
+            "filtr adaptacyjny",
+            "odejmowanie",
+            "tłumienie sygnału współbieżnego",
+            "impedancja styku",
+            "impedancja skóra-elektroda"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "aparat słuchowy",
+          "ślimakowy",
+          "rozrusznik serca",
+          "defibrylator",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:10:03.092374+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Romanian": {
+        "language": "Romanian",
+        "include": [
+          [
+            "biopotențial",
+            "bio-potențial",
+            "bioelectric",
+            "EEG",
+            "ECG",
+            "electrofiziologic"
+          ],
+          [
+            "zgomot ambiant",
+            "zgomot de mediu",
+            "electromagnetic ambiant",
+            "antenă de referință",
+            "electrod de referință",
+            "canal auxiliar",
+            "interferență de rețea"
+          ],
+          [
+            "anularea zgomotului",
+            "anularea interferențelor",
+            "filtru adaptiv",
+            "scădere",
+            "rejecție de mod comun",
+            "impedanță de contact",
+            "impedanță piele-electrod"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "proteză auditivă",
+          "cohlear",
+          "stimulator cardiac",
+          "defibrilator",
+          "RMN"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:10:11.710695+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Czech": {
+        "language": "Czech",
+        "include": [
+          [
+            "biopotenciál",
+            "biologický potenciál",
+            "bioelektrický",
+            "EEG",
+            "EKG",
+            "elektrofyziologický"
+          ],
+          [
+            "okolní šum",
+            "šum prostředí",
+            "okolní elektromagnetický",
+            "referenční anténa",
+            "referenční elektroda",
+            "pomocný kanál",
+            "síťové rušení"
+          ],
+          [
+            "potlačení šumu",
+            "potlačení rušení",
+            "adaptivní filtr",
+            "odečítání",
+            "potlačení soufázového signálu",
+            "kontaktní impedance",
+            "impedance kůže-elektroda"
+          ]
+        ],
+        "exclude": [
+          "implantát",
+          "sluchadlo",
+          "kochleární",
+          "kardiostimulátor",
+          "defibrilátor",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:10:17.730253+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Dutch": {
+        "language": "Dutch",
+        "include": [
+          [
+            "biopotentiaal",
+            "bio-potentiaal",
+            "bio-elektrisch",
+            "EEG",
+            "ECG",
+            "elektrofysiologisch"
+          ],
+          [
+            "omgevingsruis",
+            "omgevingsstoring",
+            "elektromagnetische omgeving",
+            "referentieantenne",
+            "referentie-elektrode",
+            "hulpkanaal",
+            "netstoring"
+          ],
+          [
+            "ruisonderdrukking",
+            "interferentieonderdrukking",
+            "adaptief filter",
+            "subtractie",
+            "common-mode-onderdrukking",
+            "contactimpedantie",
+            "huid-elektrode-impedantie"
+          ]
+        ],
+        "exclude": [
+          "implantaat",
+          "hoortoestel",
+          "cochleair",
+          "pacemaker",
+          "defibrillator",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:10:25.063200+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Arabic": {
+        "language": "Arabic",
+        "include": [
+          [
+            "الجهد الحيوي",
+            "الكمون الحيوي",
+            "كهربائي حيوي",
+            "EEG",
+            "ECG",
+            "كهروفيزيولوجي"
+          ],
+          [
+            "الضوضاء المحيطة",
+            "الضوضاء البيئية",
+            "كهرومغناطيسي محيط",
+            "هوائي مرجعي",
+            "قطب مرجعي",
+            "قناة مساعدة",
+            "تداخل خط الطاقة"
+          ],
+          [
+            "إلغاء الضوضاء",
+            "إلغاء التداخل",
+            "مرشح تكيفي",
+            "طرح",
+            "رفض الوضع المشترك",
+            "معاوقة التلامس",
+            "معاوقة الجلد والقطب"
+          ]
+        ],
+        "exclude": [
+          "غرسة",
+          "معينة سمعية",
+          "قوقعي",
+          "منظم ضربات القلب",
+          "مزيل الرجفان",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:10:32.526553+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Hungarian": {
+        "language": "Hungarian",
+        "include": [
+          [
+            "biopotenciál",
+            "biológiai potenciál",
+            "bioelektromos",
+            "EEG",
+            "EKG",
+            "elektrofiziológiai"
+          ],
+          [
+            "környezeti zaj",
+            "háttérzaj",
+            "környezeti elektromágneses",
+            "referenciaantenna",
+            "referenciaelektróda",
+            "segédcsatorna",
+            "hálózati zavar"
+          ],
+          [
+            "zajkioltás",
+            "interferencia-kioltás",
+            "adaptív szűrő",
+            "kivonás",
+            "közös módusú elnyomás",
+            "érintkezési impedancia",
+            "bőr-elektróda impedancia"
+          ]
+        ],
+        "exclude": [
+          "implantátum",
+          "hallókészülék",
+          "cochlearis",
+          "pacemaker",
+          "defibrillátor",
+          "MRI"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:10:41.087204+00:00",
+        "model": "gemini-4-hydrogen"
+      }
+    },
+    "19fb0eba46aa": {
+      "German": {
+        "language": "German",
+        "include": [
+          [
+            "Biopotential",
+            "Bio-Potential",
+            "bioelektrisches Potential",
+            "bioelektromagnetisch",
+            "Oberflächenpotential"
+          ],
+          [
+            "Handgelenk",
+            "Unterarm",
+            "Extremität",
+            "peripher",
+            "Armband",
+            "Wearable"
+          ],
+          [
+            "Spektralanalyse",
+            "Frequenzbereich",
+            "breitbandig",
+            "Breitband",
+            "FFT",
+            "spektrale Leistungsdichte",
+            "kHz"
+          ],
+          [
+            "Schlaf",
+            "REM",
+            "Meditation",
+            "mentaler Zustand",
+            "Klartraum",
+            "autonom"
+          ]
+        ],
+        "exclude": [
+          "Implantat",
+          "Herzschrittmacher",
+          "Defibrillator",
+          "Katheter",
+          "Ablation",
+          "chirurgisch"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:23:05.807684+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Chinese": {
+        "language": "Chinese",
+        "include": [
+          [
+            "生物电位",
+            "生物电势",
+            "生物电磁",
+            "表面电位"
+          ],
+          [
+            "腕部",
+            "前臂",
+            "肢体",
+            "外周",
+            "腕带",
+            "可穿戴"
+          ],
+          [
+            "频谱分析",
+            "频域",
+            "宽带",
+            "宽频",
+            "FFT",
+            "功率谱密度",
+            "kHz"
+          ],
+          [
+            "睡眠",
+            "REM",
+            "冥想",
+            "精神状态",
+            "清醒梦",
+            "自主神经"
+          ]
+        ],
+        "exclude": [
+          "植入",
+          "起搏器",
+          "除颤器",
+          "导管",
+          "消融",
+          "外科"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:23:20.100636+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Japanese": {
+        "language": "Japanese",
+        "include": [
+          [
+            "生体電位",
+            "バイオポテンシャル",
+            "生体電気電位",
+            "生体電磁気",
+            "表面電位"
+          ],
+          [
+            "手首",
+            "前腕",
+            "四肢",
+            "末梢",
+            "リストバンド",
+            "ウェアラブル"
+          ],
+          [
+            "スペクトル解析",
+            "周波数領域",
+            "広帯域",
+            "ブロードバンド",
+            "FFT",
+            "パワースペクトル密度",
+            "kHz"
+          ],
+          [
+            "睡眠",
+            "REM",
+            "瞑想",
+            "精神状態",
+            "明晰夢",
+            "自律神経"
+          ]
+        ],
+        "exclude": [
+          "インプラント",
+          "ペースメーカー",
+          "除細動器",
+          "カテーテル",
+          "アブレーション",
+          "外科的"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:23:37.313249+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Korean": {
+        "language": "Korean",
+        "include": [
+          [
+            "생체전위",
+            "생체 전위",
+            "생체전기 전위",
+            "생체전자기",
+            "표면 전위"
+          ],
+          [
+            "손목",
+            "전완",
+            "사지",
+            "말초",
+            "손목 밴드",
+            "웨어러블"
+          ],
+          [
+            "스펙트럼 분석",
+            "주파수 영역",
+            "광대역",
+            "브로드밴드",
+            "FFT",
+            "전력 스펙트럼 밀도",
+            "kHz"
+          ],
+          [
+            "수면",
+            "REM",
+            "명상",
+            "정신 상태",
+            "자각몽",
+            "자율신경"
+          ]
+        ],
+        "exclude": [
+          "임플란트",
+          "심박조율기",
+          "제세동기",
+          "카테터",
+          "절제",
+          "외과적"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:23:51.861956+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "French": {
+        "language": "French",
+        "include": [
+          [
+            "biopotentiel",
+            "bio-potentiel",
+            "potentiel bioélectrique",
+            "bioélectromagnétique",
+            "potentiel de surface"
+          ],
+          [
+            "poignet",
+            "avant-bras",
+            "extrémité",
+            "périphérique",
+            "bracelet",
+            "portable"
+          ],
+          [
+            "analyse spectrale",
+            "domaine fréquentiel",
+            "large bande",
+            "à large bande",
+            "FFT",
+            "densité spectrale de puissance",
+            "kHz"
+          ],
+          [
+            "sommeil",
+            "REM",
+            "méditation",
+            "état mental",
+            "rêve lucide",
+            "autonome"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "stimulateur cardiaque",
+          "défibrillateur",
+          "cathéter",
+          "ablation",
+          "chirurgical"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:23:59.773918+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Russian": {
+        "language": "Russian",
+        "include": [
+          [
+            "биопотенциал",
+            "биологический потенциал",
+            "биоэлектрический потенциал",
+            "биоэлектромагнитный",
+            "поверхностный потенциал"
+          ],
+          [
+            "запястье",
+            "предплечье",
+            "конечность",
+            "периферический",
+            "браслет",
+            "носимый"
+          ],
+          [
+            "спектральный анализ",
+            "частотная область",
+            "широкополосный",
+            "широкодиапазонный",
+            "БПФ",
+            "спектральная плотность мощности",
+            "кГц"
+          ],
+          [
+            "сон",
+            "REM",
+            "медитация",
+            "психическое состояние",
+            "осознанное сновидение",
+            "вегетативный"
+          ]
+        ],
+        "exclude": [
+          "имплантат",
+          "кардиостимулятор",
+          "дефибриллятор",
+          "катетер",
+          "абляция",
+          "хирургический"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:24:11.913725+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Spanish": {
+        "language": "Spanish",
+        "include": [
+          [
+            "biopotencial",
+            "bio-potencial",
+            "potencial bioeléctrico",
+            "bioelectromagnético",
+            "potencial superficial"
+          ],
+          [
+            "muñeca",
+            "antebrazo",
+            "extremidad",
+            "periférico",
+            "pulsera",
+            "vestible"
+          ],
+          [
+            "análisis espectral",
+            "dominio de la frecuencia",
+            "banda amplia",
+            "banda ancha",
+            "FFT",
+            "densidad espectral de potencia",
+            "kHz"
+          ],
+          [
+            "sueño",
+            "REM",
+            "meditación",
+            "estado mental",
+            "sueño lúcido",
+            "autonómico"
+          ]
+        ],
+        "exclude": [
+          "implante",
+          "marcapasos",
+          "desfibrilador",
+          "catéter",
+          "ablación",
+          "quirúrgico"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:24:21.382429+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Portuguese": {
+        "language": "Portuguese",
+        "include": [
+          [
+            "biopotencial",
+            "bio-potencial",
+            "potencial bioelétrico",
+            "bioeletromagnético",
+            "potencial de superfície"
+          ],
+          [
+            "punho",
+            "antebraço",
+            "extremidade",
+            "periférico",
+            "pulseira",
+            "vestível"
+          ],
+          [
+            "análise espectral",
+            "domínio da frequência",
+            "banda larga",
+            "banda ampla",
+            "FFT",
+            "densidade espectral de potência",
+            "kHz"
+          ],
+          [
+            "sono",
+            "REM",
+            "meditação",
+            "estado mental",
+            "sonho lúcido",
+            "autonômico"
+          ]
+        ],
+        "exclude": [
+          "implante",
+          "marcapasso",
+          "desfibrilador",
+          "cateter",
+          "ablação",
+          "cirúrgico"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:24:30.706000+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Italian": {
+        "language": "Italian",
+        "include": [
+          [
+            "biopotenziale",
+            "bio-potenziale",
+            "potenziale bioelettrico",
+            "bioelettromagnetico",
+            "potenziale di superficie"
+          ],
+          [
+            "polso",
+            "avambraccio",
+            "estremità",
+            "periferico",
+            "bracciale",
+            "indossabile"
+          ],
+          [
+            "analisi spettrale",
+            "dominio della frequenza",
+            "banda estesa",
+            "banda larga",
+            "FFT",
+            "densità spettrale di potenza",
+            "kHz"
+          ],
+          [
+            "sonno",
+            "REM",
+            "meditazione",
+            "stato mentale",
+            "sogno lucido",
+            "autonomico"
+          ]
+        ],
+        "exclude": [
+          "impianto",
+          "pacemaker",
+          "defibrillatore",
+          "catetere",
+          "ablazione",
+          "chirurgico"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:24:38.051474+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Swedish": {
+        "language": "Swedish",
+        "include": [
+          [
+            "biopotential",
+            "biologisk potential",
+            "bioelektrisk potential",
+            "bioelektromagnetisk",
+            "ytpotential"
+          ],
+          [
+            "handled",
+            "underarm",
+            "extremitet",
+            "perifer",
+            "handledsband",
+            "kroppsburen"
+          ],
+          [
+            "spektralanalys",
+            "frekvensdomän",
+            "bredbandig",
+            "bredband",
+            "FFT",
+            "effektspektraltäthet",
+            "kHz"
+          ],
+          [
+            "sömn",
+            "REM",
+            "meditation",
+            "mentalt tillstånd",
+            "klardröm",
+            "autonom"
+          ]
+        ],
+        "exclude": [
+          "implantat",
+          "pacemaker",
+          "defibrillator",
+          "kateter",
+          "ablation",
+          "kirurgisk"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:24:45.872672+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Norwegian": {
+        "language": "Norwegian",
+        "include": [
+          [
+            "biopotensial",
+            "bio-potensial",
+            "bioelektrisk potensial",
+            "bioelektromagnetisk",
+            "overflatepotensial"
+          ],
+          [
+            "håndledd",
+            "underarm",
+            "ekstremitet",
+            "perifer",
+            "håndleddsbånd",
+            "bærbar"
+          ],
+          [
+            "spektralanalyse",
+            "frekvensdomene",
+            "bredbåndet",
+            "bredbånd",
+            "FFT",
+            "effektspektraltetthet",
+            "kHz"
+          ],
+          [
+            "søvn",
+            "REM",
+            "meditasjon",
+            "mental tilstand",
+            "klar drøm",
+            "autonom"
+          ]
+        ],
+        "exclude": [
+          "implantat",
+          "pacemaker",
+          "defibrillator",
+          "kateter",
+          "ablasjon",
+          "kirurgisk"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:24:52.709719+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Finnish": {
+        "language": "Finnish",
+        "include": [
+          [
+            "biopotentiaali",
+            "bio-potentiaali",
+            "biosähköinen potentiaali",
+            "biosähkömagneettinen",
+            "pintapotentiaali"
+          ],
+          [
+            "ranne",
+            "kyynärvarsi",
+            "raaja",
+            "perifeerinen",
+            "ranneke",
+            "puettava"
+          ],
+          [
+            "spektrianalyysi",
+            "taajuustaso",
+            "laajakaistainen",
+            "laajakaista",
+            "FFT",
+            "tehospektritiheys",
+            "kHz"
+          ],
+          [
+            "uni",
+            "REM",
+            "meditaatio",
+            "mielentila",
+            "selkouni",
+            "autonominen"
+          ]
+        ],
+        "exclude": [
+          "implantti",
+          "tahdistin",
+          "defibrillaattori",
+          "katetri",
+          "ablaatio",
+          "kirurginen"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:24:58.301267+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Polish": {
+        "language": "Polish",
+        "include": [
+          [
+            "biopotencjał",
+            "potencjał biologiczny",
+            "potencjał bioelektryczny",
+            "bioelektromagnetyczny",
+            "potencjał powierzchniowy"
+          ],
+          [
+            "nadgarstek",
+            "przedramię",
+            "kończyna",
+            "obwodowy",
+            "opaska nadgarstkowa",
+            "ubieralny"
+          ],
+          [
+            "analiza widmowa",
+            "dziedzina częstotliwości",
+            "szerokopasmowy",
+            "szerokozakresowy",
+            "FFT",
+            "gęstość widmowa mocy",
+            "kHz"
+          ],
+          [
+            "sen",
+            "REM",
+            "medytacja",
+            "stan umysłowy",
+            "świadomy sen",
+            "autonomiczny"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "rozrusznik serca",
+          "defibrylator",
+          "cewnik",
+          "ablacja",
+          "chirurgiczny"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:25:04.822775+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Romanian": {
+        "language": "Romanian",
+        "include": [
+          [
+            "biopotențial",
+            "bio-potențial",
+            "potențial bioelectric",
+            "bioelectromagnetic",
+            "potențial de suprafață"
+          ],
+          [
+            "încheietura mâinii",
+            "antebraț",
+            "extremitate",
+            "periferic",
+            "brățară",
+            "purtabil"
+          ],
+          [
+            "analiză spectrală",
+            "domeniul frecvenței",
+            "bandă largă",
+            "spectru larg",
+            "FFT",
+            "densitate spectrală de putere",
+            "kHz"
+          ],
+          [
+            "somn",
+            "REM",
+            "meditație",
+            "stare mentală",
+            "vis lucid",
+            "autonom"
+          ]
+        ],
+        "exclude": [
+          "implant",
+          "stimulator cardiac",
+          "defibrilator",
+          "cateter",
+          "ablație",
+          "chirurgical"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:25:11.324178+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Czech": {
+        "language": "Czech",
+        "include": [
+          [
+            "biopotenciál",
+            "biologický potenciál",
+            "bioelektrický potenciál",
+            "bioelektromagnetický",
+            "povrchový potenciál"
+          ],
+          [
+            "zápěstí",
+            "předloktí",
+            "končetina",
+            "periferní",
+            "náramek",
+            "nositelný"
+          ],
+          [
+            "spektrální analýza",
+            "frekvenční oblast",
+            "širokopásmový",
+            "širokospektrální",
+            "FFT",
+            "výkonová spektrální hustota",
+            "kHz"
+          ],
+          [
+            "spánek",
+            "REM",
+            "meditace",
+            "mentální stav",
+            "lucidní sen",
+            "autonomní"
+          ]
+        ],
+        "exclude": [
+          "implantát",
+          "kardiostimulátor",
+          "defibrilátor",
+          "katétr",
+          "ablace",
+          "chirurgický"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:25:20.122381+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Dutch": {
+        "language": "Dutch",
+        "include": [
+          [
+            "biopotentiaal",
+            "bio-potentiaal",
+            "bio-elektrische potentiaal",
+            "bio-elektromagnetisch",
+            "oppervlaktepotentiaal"
+          ],
+          [
+            "pols",
+            "onderarm",
+            "extremiteit",
+            "perifeer",
+            "polsband",
+            "draagbaar"
+          ],
+          [
+            "spectrale analyse",
+            "frequentiedomein",
+            "breedband",
+            "breedbandig",
+            "FFT",
+            "spectrale vermogensdichtheid",
+            "kHz"
+          ],
+          [
+            "slaap",
+            "REM",
+            "meditatie",
+            "mentale toestand",
+            "lucide droom",
+            "autonoom"
+          ]
+        ],
+        "exclude": [
+          "implantaat",
+          "pacemaker",
+          "defibrillator",
+          "katheter",
+          "ablatie",
+          "chirurgisch"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:25:26.176792+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Arabic": {
+        "language": "Arabic",
+        "include": [
+          [
+            "الجهد الحيوي",
+            "الكمون الحيوي",
+            "الجهد الكهربائي الحيوي",
+            "كهرومغناطيسي حيوي",
+            "الجهد السطحي"
+          ],
+          [
+            "المعصم",
+            "الساعد",
+            "طرف",
+            "طرفي",
+            "سوار معصم",
+            "قابل للارتداء"
+          ],
+          [
+            "التحليل الطيفي",
+            "مجال التردد",
+            "واسع النطاق",
+            "عريض النطاق",
+            "FFT",
+            "الكثافة الطيفية للقدرة",
+            "kHz"
+          ],
+          [
+            "النوم",
+            "REM",
+            "التأمل",
+            "الحالة الذهنية",
+            "الحلم الواعي",
+            "لاإرادي"
+          ]
+        ],
+        "exclude": [
+          "غرسة",
+          "منظم ضربات القلب",
+          "مزيل الرجفان",
+          "قسطرة",
+          "استئصال",
+          "جراحي"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:25:34.791700+00:00",
+        "model": "gemini-4-hydrogen"
+      },
+      "Hungarian": {
+        "language": "Hungarian",
+        "include": [
+          [
+            "biopotenciál",
+            "biológiai potenciál",
+            "bioelektromos potenciál",
+            "bioelektromágneses",
+            "felületi potenciál"
+          ],
+          [
+            "csukló",
+            "alkar",
+            "végtag",
+            "perifériás",
+            "csuklópánt",
+            "viselhető"
+          ],
+          [
+            "spektrumanalízis",
+            "frekvenciatartomány",
+            "szélessávú",
+            "széles sávú",
+            "FFT",
+            "teljesítményspektrum-sűrűség",
+            "kHz"
+          ],
+          [
+            "alvás",
+            "REM",
+            "meditáció",
+            "mentális állapot",
+            "tudatos álom",
+            "autonóm"
+          ]
+        ],
+        "exclude": [
+          "implantátum",
+          "pacemaker",
+          "defibrillátor",
+          "katéter",
+          "abláció",
+          "sebészeti"
+        ],
+        "source": "llm",
+        "updated_at": "2026-12-22T14:25:42.436702+00:00",
+        "model": "gemini-4-hydrogen"
+      }
     }
   },
-  "updated_at": "2026-12-21T22:05:17.134587+00:00"
+  "updated_at": "2026-12-22T14:34:23.980331+00:00"
 }

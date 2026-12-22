@@ -6,12 +6,12 @@
 
 Project Aether is a Streamlit-based patent intelligence workbench focused on high-signal triage for anomalous-energy research themes (hydrogen/plasma/LENR-adjacent domains).
 
-It performs multilingual keyword search, provider-aware patent retrieval (EPO primary with Lens fallback), legal-status forensics (INPADOC), and LLM-assisted relevance scoring.
+It performs multilingual keyword search, provider-aware patent retrieval (Lens.org primary by default with EPO fallback, configurable via `PATENT_PROVIDER`), legal-status forensics (INPADOC), and LLM-assisted relevance scoring.
 
 ## What It Does
 
 - Runs searches across one or more languages from a sidebar-controlled keyword set.
-- Uses EPO OPS as the primary provider and Lens as fallback if EPO fails.
+- Uses Lens.org as the default primary provider and EPO OPS as fallback (configurable via `PATENT_PROVIDER=lens|epo`).
 - Normalizes provider records into a shared identifier contract (`record_id`, `epo_id`, `lens_id`).
 - Translates non-English results to English for downstream analysis when Gemini is configured.
 - Scores title + abstract with Gemini using configurable keyword-aware prompts.
@@ -25,8 +25,8 @@ graph TD
     UI["Streamlit App"] --> Sidebar["Keyword and Language Config"]
     UI --> Search["Search Orchestration Service"]
 
-    Search --> EPO["EPO OPS Connector - Primary"]
-    Search --> Lens["Lens Connector - Fallback"]
+    Search --> Lens["Lens Connector - Primary (default)"]
+    Search --> EPO["EPO OPS Connector - Fallback"]
 
     Search --> Translation["Patent Translation Cache and Service"]
     Search --> Analyst["Analyst Agent"]
@@ -88,8 +88,8 @@ uv run streamlit run src/project_aether/app.py
 
 ## Configuration Notes
 
-- `PATENT_PROVIDER` exists in config, but runtime search currently enforces EPO-first routing with Lens fallback.
-- If EPO credentials are missing and Lens is configured, the app continues using Lens fallback.
+- `PATENT_PROVIDER` selects the primary provider (`lens` by default, or `epo`), with the other configured provider used as fallback.
+- If the primary provider's credentials are missing and the fallback is configured, the app continues using the fallback.
 - If both providers are unavailable, searches are aborted with an error.
 
 ## UI Workflow
@@ -121,8 +121,7 @@ project-aether/
 │   ├── keyword_cache.json
 │   ├── scoring_cache.json
 │   ├── search_cache.json
-│   ├── translation_cache.json
-│   └── vectors/
+│   └── translation_cache.json
 ├── docs/
 │   ├── implementation_plan.md
 │   ├── provider_migration_notes.md
