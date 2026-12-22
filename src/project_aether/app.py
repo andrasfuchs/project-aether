@@ -186,7 +186,7 @@ def _init_session_state() -> None:
         "llm_scoring_system_prompt": DEFAULT_SCORING_SYSTEM_PROMPT,
         "lens_enabled": False,
         "epo_enabled": False,
-        "gemini_enabled": False,
+        "gemini_enabled": True,
         "discard_low_signal": True,
     }
     for k, v in defaults.items():
