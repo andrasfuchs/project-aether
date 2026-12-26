@@ -139,6 +139,7 @@ def execute_patent_search(
     enable_lens: bool = True,
     enable_epo: bool = True,
     enable_gemini: bool = True,
+    enable_scoring: bool | None = None,
     discard_low_signal: bool = False,
 ) -> SearchRunResult:
     """
@@ -242,6 +243,7 @@ def execute_patent_search(
         high_threshold=high_threshold,
         calibration_examples=calibration_block,
         enable_gemini=enable_gemini,
+        enable_scoring=enable_scoring,
         cache_progress_callback=_on_scoring_cache_progress,
     )
     generator = ArtifactGenerator()
@@ -815,36 +817,78 @@ def execute_patent_search(
         keep_low_ids=reviewed_ids if discard_low_signal else None,
     )
     used_uncalibrated_fallback = False
-    if (
-        score_cached_only
-        and calibration_block
-        and not batch.stopped
-        and len(batch.assessments) == 0
-        and (batch.counts is None or sum(batch.counts.values()) == 0)
-    ):
-        logger.info(
-            "No cached scores matched with calibration examples; retrying cache lookup without calibration."
-        )
-        from project_aether.core.llm_scoring import apply_prompt_placeholders
-        from project_aether.core.scoring_cache import prompt_hash
+    partial_uncalibrated_fallback = False
+    if score_cached_only and calibration_block and not batch.stopped:
+        from project_aether.agents.analyst import BatchScoreResult, _scoring_text
 
-        analyst.calibration_examples = ""
-        analyst._resolved_system_prompt = apply_prompt_placeholders(
-            analyst.scoring_system_prompt,
-            analyst.positive_groups,
-            analyst.false_positive_keywords,
-            calibration_examples="",
+        first_total = (
+            sum(batch.counts.values()) if batch.counts is not None else len(batch.assessments)
         )
-        analyst._prompt_hash = prompt_hash(analyst._resolved_system_prompt)
-        batch = analyst.analyze_batch(
-            all_results,
-            progress_callback=_on_analysis_progress,
-            stop_event=stop_event,
-            cache_only=True,
-            discard_low=discard_low_signal,
-            keep_low_ids=reviewed_ids if discard_low_signal else None,
-        )
-        used_uncalibrated_fallback = True
+        if batch.matched_ids:
+            unmatched_results = [
+                record
+                for record in all_results
+                if _scoring_text(record)[0] not in batch.matched_ids
+            ]
+        else:
+            unmatched_results = all_results if first_total == 0 else []
+
+        if unmatched_results:
+            if first_total == 0:
+                logger.info(
+                    "No cached scores matched with calibration examples; retrying cache lookup without calibration."
+                )
+            else:
+                logger.info(
+                    "Matched %d/%d cached scores with calibration examples; checking %d remaining patents without calibration.",
+                    first_total,
+                    len(all_results),
+                    len(unmatched_results),
+                )
+            from project_aether.core.llm_scoring import apply_prompt_placeholders
+            from project_aether.core.scoring_cache import prompt_hash
+
+            analyst.calibration_examples = ""
+            analyst._resolved_system_prompt = apply_prompt_placeholders(
+                analyst.scoring_system_prompt,
+                analyst.positive_groups,
+                analyst.false_positive_keywords,
+                calibration_examples="",
+            )
+            analyst._prompt_hash = prompt_hash(analyst._resolved_system_prompt)
+            fallback_batch = analyst.analyze_batch(
+                unmatched_results,
+                progress_callback=_on_analysis_progress,
+                stop_event=stop_event,
+                cache_only=True,
+                discard_low=discard_low_signal,
+                keep_low_ids=reviewed_ids if discard_low_signal else None,
+            )
+            fallback_total = (
+                sum(fallback_batch.counts.values())
+                if fallback_batch.counts is not None
+                else len(fallback_batch.assessments)
+            )
+            if fallback_total > 0 or fallback_batch.assessments or first_total == 0:
+                merged_assessments = analyst._assessments_in_record_order(
+                    all_results,
+                    list(batch.assessments) + list(fallback_batch.assessments),
+                )
+                merged_counts = None
+                if batch.counts is not None and fallback_batch.counts is not None:
+                    merged_counts = {
+                        "high": int(batch.counts["high"]) + int(fallback_batch.counts["high"]),
+                        "medium": int(batch.counts["medium"]) + int(fallback_batch.counts["medium"]),
+                        "low": int(batch.counts["low"]) + int(fallback_batch.counts["low"]),
+                    }
+                batch = BatchScoreResult(
+                    assessments=merged_assessments,
+                    stopped=batch.stopped or fallback_batch.stopped,
+                    counts=merged_counts,
+                    matched_ids=set(batch.matched_ids) | set(fallback_batch.matched_ids),
+                )
+                used_uncalibrated_fallback = True
+                partial_uncalibrated_fallback = first_total > 0
     assessments = batch.assessments
     partial = bool(batch.stopped or batch.quota_message or batch.unscored_count or score_cached_only)
     if partial and len(assessments) == len(all_results) and not batch.quota_message and not batch.unscored_count:
@@ -858,8 +902,8 @@ def execute_patent_search(
         elif batch.unscored_count:
             note = (
                 f"Showing {len(assessments):,} scored of {len(all_results):,} patents "
-                f"({batch.unscored_count:,} unscored). Enable **Google Gemini** at the top of "
-                "the page and run again to score the rest."
+                f"({batch.unscored_count:,} unscored). Enable **Google Gemini** and **Scoring** "
+                "at the top of the page and run again to score the rest."
             )
         else:
             scored_total = (
@@ -870,7 +914,10 @@ def execute_patent_search(
                 "Search Results and Detailed Analysis show these. Run search again to continue."
             )
             if used_uncalibrated_fallback:
-                note += " (Loaded saved scores generated without calibration examples.)"
+                if partial_uncalibrated_fallback:
+                    note += " (Loaded remaining saved scores generated without calibration examples.)"
+                else:
+                    note += " (Loaded saved scores generated without calibration examples.)"
         result_bundle.scoring_note = note
         result_bundle.warnings.append(note)
     dashboard = generator.create_dashboard_artifact(

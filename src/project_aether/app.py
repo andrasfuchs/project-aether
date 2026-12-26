@@ -187,6 +187,7 @@ def _init_session_state() -> None:
         "lens_enabled": False,
         "epo_enabled": False,
         "gemini_enabled": True,
+        "scoring_enabled": False,
         "discard_low_signal": True,
     }
     for k, v in defaults.items():
@@ -232,16 +233,18 @@ def _thinking_select(label: str, state_key: str) -> None:
 def _render_masthead(config) -> None:
     primary = config.normalized_patent_provider
     secondary = "lens" if primary == "epo" else "epo"
-    labels = {"epo": "EPO OPS", "lens": "Lens", "gemini": "Google Gemini"}
+    labels = {"epo": "EPO OPS", "lens": "Lens", "gemini": "Google Gemini", "scoring": "Scoring"}
     available = {
         "epo": config.is_epo_configured,
         "lens": config.is_lens_configured,
         "gemini": config.is_llm_configured,
+        "scoring": config.is_llm_configured,
     }
     enabled_keys = {
         "epo": "epo_enabled",
         "lens": "lens_enabled",
         "gemini": "gemini_enabled",
+        "scoring": "scoring_enabled",
     }
 
     def _toggle_provider(provider: str) -> None:
@@ -253,10 +256,16 @@ def _render_masthead(config) -> None:
         st.session_state[key] = not bool(st.session_state.get(key, False))
 
     def _is_on(provider: str) -> bool:
+        if provider == "scoring":
+            return (
+                bool(st.session_state.get("scoring_enabled", False))
+                and bool(st.session_state.get("gemini_enabled", False))
+                and available["scoring"]
+            )
         return bool(st.session_state.get(enabled_keys[provider], False)) and available[provider]
 
     with st.container(key="aether_masthead"):
-        left, right = st.columns([1.6, 1.4], vertical_alignment="center")
+        left, right = st.columns([1.3, 1.7], vertical_alignment="center")
         with left:
             st.markdown(
                 '<div class="aether-brand"><span class="aether-wordmark">Project Aether</span></div>',
@@ -296,7 +305,19 @@ def _render_masthead(config) -> None:
                     args=("gemini",),
                     help=(
                         f"{labels['gemini']} is {'enabled' if g_on else 'disabled'}. "
-                        "Click to toggle live Gemini API calls."
+                        "Controls translations, query advice, and technical brief generation."
+                    ),
+                )
+            sc_on = _is_on("scoring")
+            with st.container(key=f"toggle_dot_scoring_{'on' if sc_on else 'off'}"):
+                st.button(
+                    labels["scoring"],
+                    key="toggle_provider_scoring",
+                    on_click=_toggle_provider,
+                    args=("scoring",),
+                    help=(
+                        f"Gemini scoring is {'enabled' if sc_on else 'disabled'}. "
+                        "Click to toggle live Gemini patent scoring calls (cached scores always load)."
                     ),
                 )
 
@@ -314,6 +335,9 @@ def _apply_score_run(selected: list, *, ignore_cache: bool, merge: bool, verb: s
         high_threshold=st.session_state["high_priority_threshold"],
         calibration_examples=cal,
         enable_gemini=bool(st.session_state.get("gemini_enabled", False)) and get_config().is_llm_configured,
+        enable_scoring=bool(st.session_state.get("scoring_enabled", False))
+        and bool(st.session_state.get("gemini_enabled", False))
+        and get_config().is_llm_configured,
     )
     working = "Re-evaluating" if ignore_cache else "Re-scoring"
     with st.spinner(f"{working} {len(selected):,} patents..."):
@@ -686,6 +710,9 @@ def main() -> None:
             "enable_lens": bool(st.session_state.get("lens_enabled", False)) and config.is_lens_configured,
             "enable_epo": bool(st.session_state.get("epo_enabled", False)) and config.is_epo_configured,
             "enable_gemini": bool(st.session_state.get("gemini_enabled", False)) and config.is_llm_configured,
+            "enable_scoring": bool(st.session_state.get("scoring_enabled", False))
+            and bool(st.session_state.get("gemini_enabled", False))
+            and config.is_llm_configured,
             "discard_low_signal": bool(st.session_state.get("discard_low_signal", True)),
         }
         if spec:
@@ -733,6 +760,7 @@ def main() -> None:
                     kwargs["enable_lens"] = False
                     kwargs["enable_epo"] = False
                     kwargs["enable_gemini"] = False
+                    kwargs["enable_scoring"] = False
                     if start_search_job(**kwargs):
                         st.session_state["search_errors"] = []
                         st.session_state["search_warnings"] = []

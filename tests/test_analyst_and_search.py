@@ -311,3 +311,126 @@ def test_missing_english_title_and_abstract_are_translated_and_cached(monkeypatc
         cached_again = analyst.analyze_patent(record)
         assert cached_again is not None
         assert len(translated_calls) == 2
+
+
+def test_enable_scoring_false_skips_scoring_but_keeps_gemini_enabled(monkeypatch, tmp_path):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "aether.db"))
+    from project_aether.core.config import reload_config
+
+    reload_config()
+    analyst = AnalystAgent(
+        keyword_config={"English": {"positive": [["hydrogen"]], "negative": []}},
+        enable_gemini=True,
+        enable_scoring=False,
+    )
+    analyst.scoring_cache = {"version": 3, "entries": {}}
+    assert analyst.enable_gemini is True
+    assert analyst.enable_scoring is False
+    with patch("project_aether.agents.analyst.generate_content", side_effect=AssertionError("gemini")):
+        result = analyst.analyze_batch([_patent("SKIP-1", "Hydrogen spark", "Plasma discharge")])
+    assert result.assessments == []
+    assert result.unscored_count == 1
+
+
+def test_partial_uncalibrated_cache_fallback_merges_scores(monkeypatch, tmp_path):
+    from project_aether.core.config import reload_config
+    from project_aether.core.llm_scoring import apply_prompt_placeholders
+    from project_aether.core.scoring_cache import set_cached_score
+    from project_aether.services import search as search_mod
+
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "aether.db"))
+    reload_config()
+
+    cal_block = "CALIBRATION:\n- Positive example: test\n"
+    kw_cfg = {"English": {"positive": [["hydrogen"]], "negative": []}}
+    cal_patent = _patent("CAL-HIGH", "Hydrogen fusion", "Anomalous heat in plasma.")
+    uncal_high = _patent("UNCAL-HIGH", "Deuterium discharge", "Excess energy setup.")
+    uncal_low = _patent("UNCAL-LOW", "Spark plug", "Automotive engine ignition.")
+    all_patents = [cal_patent, uncal_high, uncal_low]
+
+    shared_cache = {"version": 3, "entries": {}, "entries_by_text": {}}
+    tmp_analyst = AnalystAgent(keyword_config=kw_cfg, calibration_examples=cal_block)
+    cal_prompt = tmp_analyst._resolved_system_prompt
+    uncal_prompt = apply_prompt_placeholders(
+        tmp_analyst.scoring_system_prompt,
+        tmp_analyst.positive_groups,
+        tmp_analyst.false_positive_keywords,
+        calibration_examples="",
+    )
+    set_cached_score(
+        shared_cache,
+        "CAL-HIGH",
+        "Hydrogen fusion",
+        "Anomalous heat in plasma.",
+        cal_prompt,
+        tmp_analyst.scoring_model,
+        85.0,
+        ["lenr"],
+        ["excess heat"],
+        thinking_level=tmp_analyst.scoring_thinking_level,
+        persist=False,
+    )
+    set_cached_score(
+        shared_cache,
+        "UNCAL-HIGH",
+        "Deuterium discharge",
+        "Excess energy setup.",
+        uncal_prompt,
+        tmp_analyst.scoring_model,
+        72.0,
+        ["plasma"],
+        ["discharge"],
+        thinking_level=tmp_analyst.scoring_thinking_level,
+        persist=False,
+    )
+    set_cached_score(
+        shared_cache,
+        "UNCAL-LOW",
+        "Spark plug",
+        "Automotive engine ignition.",
+        uncal_prompt,
+        tmp_analyst.scoring_model,
+        5.0,
+        ["auto"],
+        ["plug"],
+        thinking_level=tmp_analyst.scoring_thinking_level,
+        persist=False,
+    )
+
+    with (
+        patch.object(search_mod, "build_calibration_prompt_block", return_value=cal_block),
+        patch.object(search_mod, "load_search_cache", return_value={"version": 1, "entries": {}}),
+        patch.object(search_mod, "clean_expired_entries", return_value=0),
+        patch.object(
+            search_mod,
+            "get_cached_search_results",
+            return_value={
+                "data": all_patents,
+                "total_from_api": len(all_patents),
+                "provider": "lens",
+                "file_path": str(tmp_path / "search.json"),
+            },
+        ),
+        patch("project_aether.agents.analyst.load_scoring_cache", return_value=shared_cache),
+        patch("project_aether.agents.analyst.load_translation_cache", return_value={"version": 1, "entries": {}}),
+    ):
+        res = search_mod.execute_patent_search(
+            language_codes=["en"],
+            language_names=["English"],
+            keyword_config=kw_cfg,
+            score_cached_only=True,
+            use_calibration_examples=True,
+            discard_low_signal=True,
+            enable_lens=False,
+            enable_epo=False,
+            enable_gemini=False,
+        )
+
+    assert res.dashboard is not None
+    assert res.dashboard.total_patents_searched == 3
+    assert res.dashboard.high_priority_count == 2
+    assert res.dashboard.low_priority_count == 1
+    assert {a.record_id for a in res.assessments} == {"CAL-HIGH", "UNCAL-HIGH"}
+    assert "Loaded remaining saved scores generated without calibration examples." in (res.scoring_note or "")

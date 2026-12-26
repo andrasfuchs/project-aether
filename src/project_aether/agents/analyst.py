@@ -174,6 +174,7 @@ class BatchScoreResult:
     quota_message: str | None = None
     unscored_count: int = 0
     counts: dict[str, int] | None = None
+    matched_ids: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -258,11 +259,13 @@ class AnalystAgent:
         high_threshold: float = 70.0,
         calibration_examples: str = "",
         enable_gemini: bool = True,
+        enable_scoring: bool | None = None,
         cache_progress_callback: Callable[[int], None] | None = None,
     ):
         self.logger = logger
         self.config = get_config()
         self.enable_gemini = enable_gemini
+        self.enable_scoring = enable_gemini if enable_scoring is None else enable_scoring
         self.scoring_system_prompt = scoring_system_prompt or DEFAULT_SCORING_SYSTEM_PROMPT
         self.scoring_model = scoring_model or self.config.llm_scoring_model or DEFAULT_SCORING_MODEL
         self.scoring_thinking_level = (
@@ -368,7 +371,7 @@ class AnalystAgent:
             abstract_lang=abstract_lang,
             search_language=search_language,
         )
-        if llm_result.get("skipped") and not self.enable_gemini:
+        if llm_result.get("skipped") and (not self.enable_gemini or not self.enable_scoring):
             _yield_to_ui()
             return None
         relevance_score = llm_result["score"]
@@ -560,14 +563,15 @@ class AnalystAgent:
                 "rationale": cached.get("rationale") or "",
             }
 
-        if not self.enable_gemini or not self.config.google_api_key:
+        if not self.enable_gemini or not self.enable_scoring or not self.config.google_api_key:
             with _scoring_cache_lock:
                 self._batch_usage["unscored"] += 1
-            reason = (
-                "Google Gemini disabled"
-                if not self.enable_gemini
-                else "no GEMINI_API_KEY"
-            )
+            if not self.enable_gemini:
+                reason = "Google Gemini disabled"
+            elif not self.enable_scoring:
+                reason = "Gemini scoring disabled"
+            else:
+                reason = "no GEMINI_API_KEY"
             logger.debug("LLM scoring skipped: %s", reason)
             return {
                 "score": 0.0,
@@ -784,15 +788,22 @@ class AnalystAgent:
             }
         total = len(patent_records)
         if cache_only:
+            matched_ids: set[str] = set()
             collected, stopped, fast_counts = self._load_cached_assessments(
                 patent_records,
                 progress_callback=progress_callback,
                 stop_event=stop_event,
                 discard_low=discard_low,
                 keep_low_ids=keep_low_ids,
+                matched_ids=matched_ids,
             )
             ordered = self._assessments_in_record_order(patent_records, collected)
-            return BatchScoreResult(assessments=ordered, stopped=stopped, counts=fast_counts)
+            return BatchScoreResult(
+                assessments=ordered,
+                stopped=stopped,
+                counts=fast_counts,
+                matched_ids=matched_ids,
+            )
         records = patent_records
         collected, stopped, quota_message = self._score_records(
             records,
@@ -917,6 +928,7 @@ class AnalystAgent:
         stop_event: threading.Event | None,
         discard_low: bool = False,
         keep_low_ids: set[str] | None = None,
+        matched_ids: set[str] | None = None,
     ) -> tuple[list[PatentAssessment], bool, dict[str, int]]:
         """Read saved scores on this thread so the page can show each one as it loads."""
         total = len(patent_records)
@@ -942,6 +954,8 @@ class AnalystAgent:
                     cached_prompt_hash=self._prompt_hash,
                 )
             if cached is not None:
+                if matched_ids is not None:
+                    matched_ids.add(record_id)
                 cached_score = float(cached.get("score", 0.0))
                 # Fast path: skip building full PatentAssessment objects for clearly-LOW
                 # unreviewed patents when discard_low is active (score < 25 can never be
